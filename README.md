@@ -34,7 +34,7 @@ O botão abre o Render já com a configuração do `render.yaml`; ele só pede a
 pergunta do colaborador (+ setor)
    │
    ├─0─ REAPROVEITAR  já existe resposta VALIDADA para essa dúvida? → devolve na hora (sem custo de API)
-   ├─1─ INTERPRETAR   Gemini → JSON: intenção (dúvida | dados | fora do escopo) + busca reescrita
+   ├─1─ INTERPRETAR   Gemini → JSON: intenção (dúvida | dados | conversa | fora do escopo) + busca reescrita
    ├─2─ RECUPERAR     RAG: procura nos procedimentos, chamados e respostas validadas
    │                  (só o que o SETOR do usuário pode ver) + estatísticas exatas do histórico (pandas)
    ├─3─ GERAR         Gemini → resposta usando SÓ esses trechos, citando as fontes
@@ -43,7 +43,8 @@ pergunta do colaborador (+ setor)
 ```
 
 - **O Gemini nunca vê a base inteira**: só os trechos que o nosso código encontrou. É isso que impede respostas inventadas.
-- **Sem fonte, sem resposta inventada**: se nada for encontrado, o assistente diz que não sabe e orienta a registrar a solução depois.
+- **Sem fonte, sem resposta inventada**: se a base não tiver a resposta, o assistente diz isso, sugere formas mais específicas de perguntar e mostra os assuntos que conhece (usando o **catálogo da base**: a lista de documentos, modelos e assuntos disponíveis para o setor).
+- **Conversa natural**: entende perguntas de acompanhamento ("esse é o único modelo?"), pede esclarecimento quando a pergunta é vaga e responde cumprimentos e agradecimentos sem gastar cota.
 - Cada resposta mostra as **fontes** e as **etapas** (🔧) que o agente executou.
 
 ## Como o agente "aprende" depois de publicado
@@ -108,7 +109,7 @@ Sugestão para avaliar o piloto depois de 2 a 4 semanas: pessoas usando, % de �
 ├── dados/chamados.csv     histórico inicial de chamados resolvidos (EXEMPLOS)
 ├── prompts/               instruções da LLM (interpretar.md e responder.md)
 ├── static/                página web (chat, alimentar, curadoria)
-├── tests/                 50 testes automáticos (não usam a API)
+├── tests/                 62 testes automáticos (não usam a API)
 └── render.yaml            configuração de deploy no Render
 ```
 
@@ -169,7 +170,7 @@ A cada `git push` na branch `main`, o Render publica a nova versão sozinho.
 ### 4. Testar
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q          # 50 testes, sem gastar API
+python -m pytest -q          # 62 testes, sem gastar API
 ```
 
 ## Substituindo os exemplos pelo conteúdo real da empresa
@@ -215,7 +216,17 @@ Para criar um setor que não está na lista, acrescente o nome em `setores_ativo
 
 ## Custos, limites e privacidade
 - **Custo zero** no plano gratuito do Gemini (sem billing ativado). Em troca, há **limite de requisições por minuto e por dia**; quando estoura, a página mostra "Limite gratuito do Gemini atingido" e volta a funcionar depois.
-- Cada pergunta nova faz **2 chamadas** (interpretar + responder), às vezes 3 (quando a verificação pede para refazer). Respostas validadas reaproveitadas, perguntas fora do escopo e perguntas sem fonte gastam **0 ou 1** chamada. Ou seja: **quanto mais respostas validadas, menos cota se gasta**.
+- Consumo por mensagem:
+
+  | Mensagem | Chamadas ao Gemini |
+  |---|---|
+  | cumprimento ou agradecimento ("oi", "bom dia", "valeu") | **0** (resposta pronta) |
+  | pergunta já validada antes (reaproveitada) | **0** |
+  | fora do assunto da empresa | 1 |
+  | pergunta normal, conversa, ou sem resposta na base (com sugestões de como reformular) | 2 |
+  | quando a verificação pede para refazer a resposta | 3 |
+
+  Cada pergunta normal envia em média uns 2.500 tokens (instruções + catálogo da base + trechos encontrados). **Quanto mais respostas validadas, menos cota se gasta.**
 - Limites embutidos no app para proteger a cota: 40 mensagens a cada 10 min por IP e 150 por dia no total (`app.py`). Ajuste conforme o limite da sua chave.
 - ⚠️ **Privacidade no plano gratuito:** pelos termos do Google, o conteúdo enviado no plano gratuito **pode ser usado para melhorar os produtos do Google**. Para cada pergunta, vão ao Gemini a pergunta e os trechos encontrados. Por isso: **não coloque na base informações sigilosas** (salários, dados pessoais, contratos, dados de clientes) enquanto usar o plano gratuito. Se precisar desse tipo de conteúdo, o caminho é o plano pago do Gemini ou outra LLM com contrato corporativo (confira os termos de uso de dados vigentes antes de decidir). Dados pessoais estão sujeitos à **LGPD**: alinhe com o jurídico.
 

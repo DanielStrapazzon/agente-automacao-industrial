@@ -32,10 +32,32 @@ def test_fora_do_escopo_nao_chama_a_etapa_de_geracao(falsa):
     assert [c["esquema"] for c in falsa.chamadas] == [True]
 
 
-def test_sem_fonte_responde_sem_inventar(falsa):
+def test_sem_fonte_orienta_a_reformular_com_o_catalogo(falsa):
+    falsa.respostas = ["[SEM_FONTE] Não achei nada sobre isso aqui na base. Tente perguntar citando o sistema..."]
     r = agente.responder("qual a cor favorita do gato do vizinho xyzw?", [], "Programação")
-    assert r["resposta"] == agente.SEM_FONTE
-    assert [c["esquema"] for c in falsa.chamadas] == [True]
+    assert r["tipo"] == "sem_fonte" and not r["fontes"] and not r["id_registro"]
+    assert "[SEM_FONTE]" not in r["resposta"] and r["resposta"].startswith("Não achei")
+    contexto = falsa.chamadas[-1]["ultima"]
+    assert "catalogo_da_base" in contexto and "aviso_do_sistema" in contexto
+
+
+def test_conversa_responde_com_naturalidade_sem_busca(falsa):
+    falsa.interpretacao["intencao"] = "conversa"
+    falsa.respostas = ["Oi! Tudo certo por aqui. Posso te ajudar com Git, comissionamento, projetos..."]
+    r = agente.responder("o que você sabe fazer por aqui?", [], "Programação")
+    assert r["tipo"] == "conversa" and not any(e.startswith("RAG") for e in r["etapas"])
+    assert "catalogo_da_base" in falsa.chamadas[-1]["ultima"] and not r["fontes"]
+
+
+def test_catalogo_mostra_o_que_existe_para_o_setor():
+    cat = agente.catalogo("Programação")
+    assert any("Git" in d for d in cat["documentos_da_base"])
+    assert cat["setores_atendidos"] == ["Programação", "Projetos"] and cat["exemplos_de_perguntas"]
+
+
+def test_marcador_so_no_comeco_e_removido():
+    assert agente._separar_marcador("[SEM_FONTE] Não achei.") == ("Não achei.", True)
+    assert agente._separar_marcador("Resposta normal.") == ("Resposta normal.", False)
 
 
 def test_dados_rodam_a_estatistica(falsa):
@@ -78,8 +100,24 @@ def test_historico_do_navegador_e_limpo():
 def test_gemini_sem_resposta_nos_trechos_conta_como_sem_fonte(falsa):
     import historico as H2
     antes = H2.metricas()["por_resultado"].get("sem_fonte", 0)
-    falsa.respostas = ["Não encontrei isso na base da empresa. Procure a coordenação do seu setor."]
+    falsa.respostas = ["[SEM_FONTE] Não encontrei isso na base da empresa. Procure a coordenação do seu setor."]
     agente.responder("como reservar a sala de reunião do projeto?", [], "Projetos", "rui")
     m = H2.metricas()
     assert m["por_resultado"]["sem_fonte"] == antes + 1
     assert any("sala de reunião" in s["pergunta"] for s in m["perguntas_sem_fonte"])
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("msg", ["oi", "Bom dia!", "valeu", "Muito obrigado!!", "obrigado, resolveu", "tudo bem?"])
+def test_cortesia_nao_gasta_cota(falsa, msg):
+    r = agente.responder(msg, [], "Programação")
+    assert r["tipo"] == "conversa" and r["chamadas_llm"] == 0 and not falsa.chamadas
+
+
+@pytest.mark.parametrize("msg", ["oi, como resolvo conflito de merge no git?", "obrigado, mas e a licença do software?",
+                                 "ok entendi mas não funcionou o passo 2 da vpn"])
+def test_cortesia_com_pergunta_vai_para_o_gemini(falsa, msg):
+    agente.responder(msg, [], "Programação")
+    assert falsa.chamadas
