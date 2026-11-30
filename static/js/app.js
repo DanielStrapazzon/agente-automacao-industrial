@@ -55,7 +55,16 @@ function mostrar(texto, classe, extra = {}) {
     const f = el("div", "fontes");
     f.appendChild(el("strong", "", "Fontes consultadas:"));
     const ul = el("ul");
-    extra.fontes.slice(0, 6).forEach((fonte) => ul.appendChild(el("li", "", fonte)));
+    extra.fontes.slice(0, 6).forEach((fonte) => {
+      const li = el("li");
+      const url = (extra.links || {})[fonte];
+      if (url && /^https:\/\//.test(url)) {                    // ex.: issue no GitHub
+        const a = el("a", "", fonte + " ↗");
+        a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        li.appendChild(a);
+      } else li.textContent = fonte;
+      ul.appendChild(li);
+    });
     f.appendChild(ul);
     div.appendChild(f);
   }
@@ -189,6 +198,7 @@ async function carregarPendencias(form) {
   if (!r.itens.length) lista.appendChild(el("p", "dica", "Nenhuma pendência. 🎉"));
   r.itens.forEach((item) => lista.appendChild(cartaoPendencia(item)));
   $("#titulo-pendencias").textContent = `Pendências de validação (${r.itens.length})`;
+  return r.perfil;
 }
 
 function cartaoPendencia(item) {
@@ -301,14 +311,51 @@ async function carregarMetricas() {
   caixaM.appendChild(p);
 }
 
+async function carregarGithub(perfil) {
+  const caixaG = $("#github");
+  caixaG.innerHTML = "";
+  const g = await postar("/api/github/status", { token: $("#token").value });
+  if (!g.repositorios.length) return;
+  const p = el("div", "painel-metricas");
+  p.appendChild(el("h2", "", `Issues do GitHub (sincroniza a cada ${g.intervalo_horas} h)`));
+  if (!g.token_configurado) p.appendChild(el("p", "dica", "Sem GITHUB_TOKEN: só repositórios públicos funcionam (e com limite baixo de requisições)."));
+  const ul = el("ul", "lista-sem-fonte");
+  g.repositorios.forEach((r) => {
+    const quando = r.ultima_sincronizacao ? `última sincronização ${r.ultima_sincronizacao.replace("T", " ").slice(0, 16)} UTC` : "ainda não sincronizado";
+    const li = el("li", "", `${r.repo} (${r.setor}): ${r.abertas || 0} aberta(s), ${r.fechadas || 0} fechada(s) — ${quando}`);
+    if (r.ultimo_erro) li.appendChild(el("div", "status falha", `Erro: ${r.ultimo_erro}`));
+    ul.appendChild(li);
+  });
+  p.appendChild(ul);
+  if (perfil === "admin") {
+    const botao = el("button", "", "🔄 Sincronizar agora");
+    botao.type = "button";
+    const msg = el("span", "dica", "");
+    botao.onclick = async () => {
+      botao.disabled = true; msg.textContent = " sincronizando…";
+      try {
+        const r = await postar("/api/github/sincronizar", { token: $("#token").value }, { tempo: 300000 });
+        msg.textContent = " " + r.resultados.map((x) => x.erro ? `${x.repo}: ${x.erro}` : `${x.repo}: ${x.novas} nova(s), ${x.atualizadas} atualizada(s)`).join(" · ");
+        await carregarGithub(perfil);
+      } catch (e) { msg.textContent = " " + e.message; }
+      finally { botao.disabled = false; }
+    };
+    const acoes = el("div", "acoes");
+    acoes.append(botao, msg);
+    p.appendChild(acoes);
+  }
+  caixaG.appendChild(p);
+}
+
 $("#form-supervisor").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const form = ev.target, botao = form.querySelector("button");
   botao.disabled = true;
   try {
-    await carregarPendencias(form);
+    const perfil = await carregarPendencias(form);
     $("#titulo-pendencias").hidden = false;
     await carregarMetricas();
+    await carregarGithub(perfil);
   } catch (e) { status(form, e.message, false); }
   finally { botao.disabled = false; }
 });

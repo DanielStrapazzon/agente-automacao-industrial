@@ -31,6 +31,7 @@ header p { margin: 2px 0 0; font-size: .8rem; opacity: .8; }
         border-radius: 99px; margin-bottom: 6px; font-weight: 600; }
 .fontes { font-size: .78rem; color: var(--suave); margin-top: 8px; border-top: 1px dashed var(--borda); padding-top: 6px; }
 .fontes li { margin-left: 16px; }
+.fontes a { color: var(--destaque-escuro); }
 .downloads { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
 .downloads a { display: inline-flex; gap: 6px; align-items: center; background: var(--usuario); color: var(--destaque-escuro);
                border: 1px solid var(--destaque); border-radius: 8px; padding: 5px 10px; font-size: .85rem; text-decoration: none; font-weight: 600; }

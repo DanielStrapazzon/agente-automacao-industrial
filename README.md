@@ -57,6 +57,7 @@ A LLM **não é re-treinada** (e não deveria: qualquer pessoa poderia "ensinar"
 | Problema resolvido | aba **Alimentar → Registrar problema resolvido** | quando um líder valida |
 | Documento ou **modelo de arquivo** (Word, PDF, Excel, PowerPoint, TXT, MD) | aba **Alimentar → Enviar documento ou modelo** | quando um líder valida |
 | Procedimento oficial | arquivo `.md` na pasta `conhecimento/` | ao reiniciar o servidor |
+| **Issues do GitHub** (tarefas, bugs, erros) | importadas automaticamente dos repositórios configurados | na sincronização diária (sem curadoria: são registros da própria equipe) |
 
 Validou → o conteúdo passa a valer **na hora, em todos os computadores**, sem reiniciar nada. Perguntas parecidas com uma resposta validada são respondidas direto do histórico (etapa 0), sem gastar API.
 
@@ -83,6 +84,34 @@ Do Word (.docx) são lidos também os títulos e as **tabelas**; de Excel e Powe
 
 Os originais ficam em `dados/arquivos/` (não vão para o GitHub). **Inclua essa pasta no backup**, junto com `dados/historico.db`.
 
+## Issues do GitHub (tarefas, bugs e erros da equipe)
+O servidor lê as issues dos repositórios da equipe **todos os dias** e coloca na base:
+- **issue fechada** → problema resolvido: o agente explica como foi resolvido (a solução costuma estar nos últimos comentários);
+- **issue aberta** → assunto em andamento: o agente avisa que já existe uma issue, diz quem é o responsável e mostra o link;
+- toda resposta que usa uma issue mostra a fonte **clicável**, que abre a issue no GitHub;
+- perguntas de números também funcionam: "quantas issues abertas temos?", "quantos bugs por repositório?".
+
+**Configurar:**
+1. Em `config/central.json`, na seção `github`, liste os repositórios e o setor de cada um:
+   ```json
+   "repositorios": [
+     {"repo": "empresa/projeto-ihm-cliente-x", "setor": "Programação", "nivel_acesso": "interno_geral",
+      "estado": "all", "labels": [], "labels_ignoradas": ["confidencial"]}
+   ]
+   ```
+   - `estado`: `all` (todas), `open` (só abertas) ou `closed` (só fechadas);
+   - `labels`: importa só issues com essas labels (vazio = todas);
+   - `labels_ignoradas`: issues com essas labels ficam **de fora** (e saem da base se receberem a label depois).
+2. Para **repositórios privados**, crie um token no GitHub: *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*. Em *Repository access*, escolha **só** os repositórios da lista; em *Permissions → Repository permissions → Issues*, marque **Read-only**. Coloque no `.env`:
+   ```
+   GITHUB_TOKEN=github_pat_...
+   ```
+3. Reinicie o servidor. A tela mostra `Issues do GitHub: N repositório(s), sincronização a cada 24 h`. A primeira sincronização acontece logo depois de iniciar (até 500 issues; as seguintes trazem só o que mudou).
+
+**Acompanhar:** na aba **Curadoria** aparece o painel do GitHub (issues abertas/fechadas por repositório, horário da última sincronização e erros). O administrador tem o botão **🔄 Sincronizar agora**. Também dá para testar pelo terminal: `python sincronizar_github.py`.
+
+> ⚠️ **Privacidade:** o texto das issues usadas numa resposta vai para o Gemini. No plano gratuito, o Google pode usar esse conteúdo para melhorar os produtos dele. Não importe repositórios com dados sigilosos de clientes e use a label `confidencial` (ou outra em `labels_ignoradas`) nas issues que não podem sair da empresa.
+
 ## Métricas do piloto
 Na aba **Curadoria**, depois de entrar com o token, aparece o painel dos últimos 30 dias:
 - perguntas feitas e pessoas diferentes que usaram;
@@ -102,6 +131,8 @@ Sugestão para avaliar o piloto depois de 2 a 4 semanas: pessoas usando, % de �
 ├── llm.py                 integração com a API do Gemini (saída estruturada JSON)
 ├── recuperacao.py         RAG: busca híbrida TF-IDF (palavras + caracteres) com filtro por setor
 ├── historico.py           banco central SQLite: atendimentos, chamados, documentos, validações
+├── github_issues.py       importação diária das issues do GitHub (tarefas, bugs, erros)
+├── sincronizar_github.py  importa as issues agora, pelo terminal
 ├── documentos.py          extração de texto de Word / PDF / TXT / MD e formatos de modelo para download
 ├── ferramentas.py         setores, histórico de chamados e estatísticas (pandas)
 ├── config/central.json    setores ATIVOS, setores disponíveis e exemplos de perguntas
@@ -109,7 +140,7 @@ Sugestão para avaliar o piloto depois de 2 a 4 semanas: pessoas usando, % de �
 ├── dados/chamados.csv     histórico inicial de chamados resolvidos (EXEMPLOS)
 ├── prompts/               instruções da LLM (interpretar.md e responder.md)
 ├── static/                página web (chat, alimentar, curadoria)
-├── tests/                 62 testes automáticos (não usam a API)
+├── tests/                 70 testes automáticos (não usam a API)
 └── render.yaml            configuração de deploy no Render
 ```
 
@@ -170,7 +201,7 @@ A cada `git push` na branch `main`, o Render publica a nova versão sozinho.
 ### 4. Testar
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q          # 62 testes, sem gastar API
+python -m pytest -q          # 70 testes, sem gastar API
 ```
 
 ## Substituindo os exemplos pelo conteúdo real da empresa
@@ -240,6 +271,7 @@ Para criar um setor que não está na lista, acrescente o nome em `setores_ativo
 | `GEMINI_MODEL` | modelo do Gemini usado nas duas etapas | `gemini-3.5-flash-lite` |
 | `HISTORICO_DB` | caminho do banco central | `dados/historico.db` |
 | `FUSO_HORARIO` | fuso das métricas por hora | `America/Sao_Paulo` |
+| `GITHUB_TOKEN` | token só de leitura de issues (repositórios privados) | — |
 
 ## Próximos passos sugeridos
 - Login com as contas da empresa (Microsoft 365 / Google Workspace) em vez de escolher o setor na tela.

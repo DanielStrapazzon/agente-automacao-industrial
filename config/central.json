@@ -1,8 +1,18 @@
 {
   "_leia_me": "Para ativar um setor, mova o nome dele de 'setores_disponiveis' para 'setores_ativos' e reinicie o servidor. Os documentos (conhecimento/*.md) e chamados desse setor passam a valer na hora.",
   "nome_da_central": "Central de Conhecimento",
-  "setores_ativos": ["Programação", "Projetos"],
-  "setores_disponiveis": ["Financeiro", "RH", "Comercial", "Administrativo / Compras", "TI / Suporte", "Marketing"],
+  "setores_ativos": [
+    "Programação",
+    "Projetos"
+  ],
+  "setores_disponiveis": [
+    "Financeiro",
+    "RH",
+    "Comercial",
+    "Administrativo / Compras",
+    "TI / Suporte",
+    "Marketing"
+  ],
   "exemplos": {
     "Programação": [
       "O software de programação diz que não tem licença no notebook",
@@ -15,6 +25,23 @@
       "Quais são as etapas de um projeto até a entrega?",
       "Como apontar as horas de viagem no projeto?",
       "Quais setores têm mais chamados no histórico?"
+    ]
+  },
+  "github": {
+    "_leia_me": "Repositórios cujas issues entram na base. 'setor' precisa estar ativo. 'estado': all, open ou closed. 'labels': só issues com TODAS essas labels (vazio = todas). 'labels_ignoradas': issues com essas labels ficam de fora. Repositório privado exige GITHUB_TOKEN no .env (veja o README).",
+    "sincronizar_a_cada_horas": 24,
+    "max_issues_primeira_sincronizacao": 500,
+    "repositorios": [
+      {
+        "repo": "DanielStrapazzon/agente-automacao-industrial",
+        "setor": "Programação",
+        "nivel_acesso": "interno_geral",
+        "estado": "all",
+        "labels": [],
+        "labels_ignoradas": [
+          "confidencial"
+        ]
+      }
     ]
   }
 }

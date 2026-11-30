@@ -12,6 +12,8 @@ import socket
 
 from waitress import serve
 
+import agente
+import github_issues
 from app import app, resumo_curadoria
 
 
@@ -33,4 +35,7 @@ if __name__ == "__main__":
           f"  Nos outros PCs:     http://{_ip_local()}:{args.porta}\n"
           f"  {resumo_curadoria()}\n"
           f"  (Ctrl+C para parar)\n")
+    if github_issues.iniciar_agendador(agente.atualizar_base_validada):
+        print(f"  Issues do GitHub: {len(github_issues.repositorios())} repositório(s), "
+              f"sincronização a cada {github_issues.INTERVALO_HORAS:g} h\n")
     serve(app, host="0.0.0.0", port=args.porta, threads=8)

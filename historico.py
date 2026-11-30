@@ -63,6 +63,25 @@ CREATE TABLE IF NOT EXISTS eventos (
 );
 CREATE INDEX IF NOT EXISTS idx_eventos_data ON eventos (data_hora);
 
+-- issues importadas do GitHub (github_issues.py)
+CREATE TABLE IF NOT EXISTS issues (
+    repo TEXT NOT NULL,
+    numero INTEGER NOT NULL,
+    dados TEXT NOT NULL,               -- JSON com título, corpo, estado, labels, comentários, url...
+    estado TEXT NOT NULL,
+    setor TEXT NOT NULL,
+    atualizada_em TEXT NOT NULL,
+    PRIMARY KEY (repo, numero)
+);
+CREATE TABLE IF NOT EXISTS sincronizacao_github (
+    repo TEXT PRIMARY KEY,
+    ultima_sincronizacao TEXT,         -- início da última sincronização bem-sucedida (vira o "since" da próxima)
+    ultima_tentativa TEXT,
+    ultimo_erro TEXT,
+    novas INTEGER NOT NULL DEFAULT 0,
+    atualizadas INTEGER NOT NULL DEFAULT 0
+);
+
 -- chamados resolvidos registrados pelos PCs da rede (mesmas colunas de dados/chamados.csv)
 CREATE TABLE IF NOT EXISTS chamados (
     id_registro TEXT PRIMARY KEY,
@@ -435,3 +454,60 @@ def metricas(dias: int = 30, setor: str | None = None) -> dict:
         "perguntas_sem_fonte": [{"data": e["data_hora"], "setor": e["setor"], "pergunta": e["pergunta"]}
                                 for e in sorted(sem_fonte, key=lambda e: e["data_hora"], reverse=True)[:30]],
     }
+
+
+
+# ================================================================ ISSUES DO GITHUB
+def salvar_issue(issue: dict) -> bool:
+    """Grava ou atualiza uma issue. Devolve True se ela é nova."""
+    with _trava, _conectar() as con:
+        existe = con.execute("SELECT 1 FROM issues WHERE repo = ? AND numero = ?",
+                             (issue["repo"], issue["numero"])).fetchone()
+        con.execute("INSERT OR REPLACE INTO issues (repo, numero, dados, estado, setor, atualizada_em) VALUES (?,?,?,?,?,?)",
+                    (issue["repo"], issue["numero"], json.dumps(issue, ensure_ascii=False), issue["estado"],
+                     issue["setor"], issue["atualizada_em"]))
+    return not existe
+
+
+def remover_issue(repo: str, numero: int):
+    with _trava, _conectar() as con:
+        con.execute("DELETE FROM issues WHERE repo = ? AND numero = ?", (repo, numero))
+
+
+def issues(repos: list[str] | None = None) -> list[dict]:
+    with _conectar() as con:
+        linhas = con.execute("SELECT dados FROM issues ORDER BY repo, numero").fetchall()
+    todas = [json.loads(l[0]) for l in linhas]
+    return [i for i in todas if repos is None or i["repo"] in repos]
+
+
+def github_ultima_sincronizacao(repo: str) -> str | None:
+    with _conectar() as con:
+        linha = con.execute("SELECT ultima_sincronizacao FROM sincronizacao_github WHERE repo = ?", (repo,)).fetchone()
+    return linha[0] if linha else None
+
+
+def github_registrar_sincronizacao(repo: str, inicio: str, novas: int, atualizadas: int):
+    with _trava, _conectar() as con:
+        con.execute("INSERT INTO sincronizacao_github (repo, ultima_sincronizacao, ultima_tentativa, ultimo_erro, novas,"
+                    " atualizadas) VALUES (?,?,?,NULL,?,?) ON CONFLICT(repo) DO UPDATE SET ultima_sincronizacao ="
+                    " excluded.ultima_sincronizacao, ultima_tentativa = excluded.ultima_tentativa, ultimo_erro = NULL,"
+                    " novas = excluded.novas, atualizadas = excluded.atualizadas",
+                    (repo, inicio, _agora(), novas, atualizadas))
+
+
+def github_registrar_erro(repo: str, erro: str):
+    with _trava, _conectar() as con:
+        con.execute("INSERT INTO sincronizacao_github (repo, ultima_tentativa, ultimo_erro) VALUES (?,?,?)"
+                    " ON CONFLICT(repo) DO UPDATE SET ultima_tentativa = excluded.ultima_tentativa,"
+                    " ultimo_erro = excluded.ultimo_erro", (repo, _agora(), erro[:300]))
+
+
+def github_status() -> list[dict]:
+    with _conectar() as con:
+        sinc = {l["repo"]: dict(l) for l in con.execute("SELECT * FROM sincronizacao_github").fetchall()}
+        contagem = {(l[0], l[1]): l[2] for l in con.execute(
+            "SELECT repo, estado, COUNT(*) FROM issues GROUP BY repo, estado").fetchall()}
+    repos = set(sinc) | {r for r, _ in contagem}
+    return [{"repo": r, "abertas": contagem.get((r, "open"), 0), "fechadas": contagem.get((r, "closed"), 0),
+             **{k: v for k, v in sinc.get(r, {}).items() if k != "repo"}} for r in sorted(repos)]

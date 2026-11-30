@@ -37,8 +37,10 @@ COLUNAS_CHAMADO = list(CHAMADOS_CSV.columns)            # id_registro, data, set
 CHAMADOS = CHAMADOS_CSV.copy()
 
 # Consultas que a etapa 1 (LLM) pode escolher
-COLUNAS_CONSULTA = ["quantidade_chamados", "tempo_resolucao_min"]
-AGRUPAMENTOS = ["setor", "categoria"]
+COLUNAS_CONSULTA = ["quantidade_chamados", "tempo_resolucao_min", "quantidade_issues"]
+AGRUPAMENTOS = ["setor", "categoria", "estado", "label", "repositorio"]
+_GRUPOS_ISSUES = {"setor", "estado", "label", "repositorio"}
+ISSUES = pd.DataFrame(columns=["repositorio", "numero", "estado", "label", "setor"])   # 1 linha por issue x label
 
 
 def norm(texto) -> str:
@@ -66,12 +68,50 @@ def usar_chamados(novos: list[dict]):
     CHAMADOS = pd.concat([CHAMADOS_CSV, extras], ignore_index=True) if len(extras) else CHAMADOS_CSV.copy()
 
 
+def usar_issues(lista: list[dict]):
+    """Issues importadas do GitHub (github_issues.py) para as estatísticas. Uma linha por label."""
+    global ISSUES
+    linhas = []
+    for i in lista:
+        if not setor_ativo(i["setor"]):
+            continue
+        estado = "aberta" if i["estado"] == "open" else "fechada"
+        for label in (i["labels"] or ["(sem label)"]):
+            linhas.append({"repositorio": i["repo"], "numero": i["numero"], "estado": estado, "label": label,
+                           "setor": i["setor"]})
+    ISSUES = pd.DataFrame(linhas, columns=["repositorio", "numero", "estado", "label", "setor"])
+
+
+def _estatisticas_issues(agrupar_por: str, filtro_setor: str) -> dict:
+    df = ISSUES
+    saida = {"fonte": "issues do GitHub importadas", "consulta": "quantidade_issues"}
+    setor = setor_valido(filtro_setor)
+    if setor:
+        df = df[df["setor"] == setor]
+        saida["filtro_setor"] = setor
+    unicas = df.drop_duplicates(["repositorio", "numero"])
+    if not agrupar_por:
+        cont = unicas["estado"].value_counts()
+        return {**saida, "total_de_issues": int(len(unicas)), "por_estado": {str(k): int(v) for k, v in cont.items()}}
+    if agrupar_por not in _GRUPOS_ISSUES:
+        return {"erro": "issues podem ser agrupadas por estado, label, repositorio ou setor"}
+    base = df if agrupar_por == "label" else unicas
+    tabela = pd.crosstab(base[agrupar_por], base["estado"])
+    return {**saida, "por_grupo": [{agrupar_por: str(g), **{str(c): int(tabela.loc[g, c]) for c in tabela.columns},
+                                    "total": int(tabela.loc[g].sum())}
+                                   for g in tabela.sum(axis=1).sort_values(ascending=False).index]}
+
+
 def estatisticas(coluna: str, agrupar_por: str = "", filtro_setor: str = "") -> dict:
     """Números REAIS do histórico de chamados. Ex.: quantos chamados por categoria no Financeiro."""
     if coluna not in COLUNAS_CONSULTA:
         return {"erro": f"consulta inválida; opções: {COLUNAS_CONSULTA}"}
     if agrupar_por and agrupar_por not in AGRUPAMENTOS:
         return {"erro": f"agrupamento inválido; opções: {AGRUPAMENTOS}"}
+    if coluna == "quantidade_issues":
+        return _estatisticas_issues(agrupar_por, filtro_setor)
+    if agrupar_por and agrupar_por not in ("setor", "categoria"):
+        return {"erro": "chamados podem ser agrupados por setor ou categoria"}
     df = CHAMADOS
     saida = {"fonte": "histórico de chamados resolvidos", "consulta": coluna}
     setor = setor_valido(filtro_setor)

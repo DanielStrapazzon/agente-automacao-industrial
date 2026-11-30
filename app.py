@@ -18,6 +18,8 @@ Rotas:
                               (tipo: atendimento | chamado | documento)
   POST /api/revogar           {tipo, id_registro, token}            -> desfaz uma validação
   GET  /api/historico         ?setor=...&validadas=1                -> últimos atendimentos
+  POST /api/github/status     {token}  -> situação da importação de issues (líder ou administrador)
+  POST /api/github/sincronizar {token} -> importa as issues novas agora (só administrador)
 
 Vários PCs na rede: rode UM servidor e abra http://IP-DO-SERVIDOR:5000 nos outros PCs (veja o README).
 
@@ -47,6 +49,7 @@ if not llm.chave_configurada():
 
 import agente  # noqa: E402
 import documentos as D  # noqa: E402
+import github_issues as G  # noqa: E402
 import ferramentas as F  # noqa: E402
 import historico as H  # noqa: E402
 
@@ -348,6 +351,29 @@ def metricas():
         dias = 30
     setor = perfil[1] or F.setor_valido(dados.get("setor"))
     return jsonify(H.metricas(dias=dias, setor=setor))
+
+
+@app.post("/api/github/status")
+def github_status():
+    if _excedeu(f"val:{_ip()}", LIMITE_VALIDACAO):
+        return jsonify(erro="Muitas tentativas. Aguarde alguns minutos."), 429
+    if not _perfil(_json().get("token")):
+        return jsonify(erro="Token de validação inválido."), 403
+    configurados = {r["repo"]: r for r in G.repositorios()}
+    situacao = {s["repo"]: s for s in H.github_status()}
+    return jsonify(intervalo_horas=G.INTERVALO_HORAS, token_configurado=bool(os.environ.get("GITHUB_TOKEN", "").strip()),
+                   repositorios=[{"repo": r, "setor": c["setor"], **situacao.get(r, {})} for r, c in configurados.items()])
+
+
+@app.post("/api/github/sincronizar")
+def github_sincronizar():
+    perfil = _perfil(_json().get("token"))
+    if not perfil or perfil[0] != "admin":
+        return jsonify(erro="Só o administrador pode sincronizar agora."), 403
+    if not G.repositorios():
+        return jsonify(erro="Nenhum repositório configurado em config/central.json (seção github)."), 400
+    resultados = G.sincronizar(agente.atualizar_base_validada)
+    return jsonify(resultados=resultados)
 
 
 @app.get("/api/historico")

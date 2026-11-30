@@ -20,6 +20,7 @@ import time
 
 import ferramentas as F
 import historico as H
+import github_issues as G
 import llm
 from recuperacao import RECUPERADOR, pode_ver, trechos_de_texto
 
@@ -43,7 +44,9 @@ def atualizar_base_validada():
     """Coloca no índice do RAG tudo o que os líderes validaram: respostas do chat, chamados e documentos
     enviados pelos PCs da rede. Chamado ao iniciar e a cada validação (sem reiniciar o servidor)."""
     F.usar_chamados(H.chamados(apenas_validadas=True))
-    extras = H.como_trechos_rag()
+    todas_issues = [i for i in H.issues() if F.setor_ativo(i["setor"])]
+    F.usar_issues(todas_issues)
+    extras = H.como_trechos_rag() + [G.trecho_da_issue(i) for i in todas_issues]
     for d in H.documentos(apenas_validados=True):
         trechos = trechos_de_texto(d["texto"], f"{d['nome_arquivo']} [{d['id_registro']}]", d["titulo"],
                                    d["setor"], d["nivel_acesso"])
@@ -109,7 +112,8 @@ def catalogo(setor: str) -> dict:
     """O que existe na base para este setor: dá ao Gemini a visão do TODO (ex.: "esse é o único modelo?"),
     já que a busca só traz os trechos mais parecidos com a pergunta."""
     documentos, modelos = {}, {}
-    ignorar = {"Histórico de chamados resolvidos", "Fatos calculados dos chamados", "Histórico validado por supervisores"}
+    ignorar = {"Histórico de chamados resolvidos", "Fatos calculados dos chamados", "Histórico validado por supervisores",
+               "Issues do GitHub"}
     for t in RECUPERADOR.trechos:
         if t["titulo"] in ignorar or not pode_ver(t, setor):
             continue
@@ -123,6 +127,8 @@ def catalogo(setor: str) -> dict:
         "modelos_para_download": [f"{titulo} ({arquivo})" for titulo, arquivo in modelos.items()][:MAX_CATALOGO],
         "documentos_da_base": [f"{titulo} (setor {s})" for titulo, s in documentos.items()][:MAX_CATALOGO],
         "assuntos_do_historico_de_chamados": categorias,
+        "issues_do_github": [{"repositorio": r, "issues": int(n)} for r, n in
+                             F.ISSUES.drop_duplicates(["repositorio", "numero"])["repositorio"].value_counts().items()],
         "exemplos_de_perguntas": F.EXEMPLOS.get(setor, []),
     }
 
@@ -260,9 +266,16 @@ def _fontes_citadas(resposta: str, trechos: list[dict]) -> list[str]:
 
 
 def _resultado(resposta, etapas, id_registro=None, fontes=None, reaproveitada=False, validada=False,
-               downloads=None, tipo="respondida") -> dict:
+               downloads=None, tipo="respondida", links=None) -> dict:
     return {"resposta": resposta, "etapas": etapas, "id_registro": id_registro, "fontes": fontes or [],
-            "reaproveitada": reaproveitada, "validada": validada, "downloads": downloads or [], "tipo": tipo}
+            "reaproveitada": reaproveitada, "validada": validada, "downloads": downloads or [], "tipo": tipo,
+            "links": links or {}}
+
+
+def _links(fontes: list[str], trechos: list[dict]) -> dict:
+    """Fonte -> link externo (ex.: issue no GitHub), para a página mostrar a fonte clicável."""
+    urls = {t["fonte"]: t["url"] for t in trechos if t.get("url")}
+    return {f: urls[f] for f in fontes if f in urls}
 
 
 # ---------------------------------------------------------------- pipeline completo
@@ -321,7 +334,8 @@ def _responder(mensagem: str, historico: list[dict], setor: str, usuario_origem:
         etapas.append(f"RAG: {len(trechos)} trecho(s)")
         contexto["base_de_conhecimento"] = [
             {"fonte": t["fonte"], "trecho": t["texto"],
-             **({"modelo_para_download": t["download"]["titulo"]} if t.get("download") else {})} for t in trechos]
+             **({"modelo_para_download": t["download"]["titulo"]} if t.get("download") else {}),
+             **({"link": t["url"]} if t.get("url") else {})} for t in trechos]
         c = info["consulta"]
         if intencao == "dados" and c["coluna"]:
             contexto["estatisticas"] = F.estatisticas(c["coluna"], c["agrupar_por"], c["filtro_setor"])
@@ -369,4 +383,4 @@ def _responder(mensagem: str, historico: list[dict], setor: str, usuario_origem:
         nivel = "restrito_setor" if any(t.get("nivel_acesso") == "restrito_setor" for t in trechos) else "interno_geral"
         id_registro = H.salvar(setor, usuario_origem, mensagem, resposta, intencao, fontes, etapas, nivel)
         etapas.append(f"histórico: registrado {id_registro} (pendente de validação)")
-    return _resultado(resposta, etapas, id_registro, fontes, downloads=downloads)
+    return _resultado(resposta, etapas, id_registro, fontes, downloads=downloads, links=_links(fontes, trechos))
