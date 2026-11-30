@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+.pytest_cache/
+# histórico local (SQLite): cada ambiente tem o seu
+dados/historico.db
+dados/*.db-journal
