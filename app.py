@@ -19,7 +19,7 @@ Rotas:
 Vários PCs na rede: rode UM servidor e abra http://IP-DO-SERVIDOR:5000 nos outros PCs (veja o README).
 
 As chaves ficam SÓ no servidor (variáveis de ambiente):
-  ANTHROPIC_API_KEY  = chave da API do Claude
+  GEMINI_API_KEY     = chave gratuita do Google AI Studio
   SUPERVISOR_TOKEN   = senha dos líderes de setor para validar conteúdo (curadoria)
 
 Local:     python app.py  -> http://localhost:5000
@@ -38,9 +38,8 @@ load_dotenv()
 import llm  # noqa: E402
 
 if not llm.chave_configurada():
-    nome = "ANTHROPIC_API_KEY" if llm.PROVEDOR == "claude" else "GEMINI_API_KEY"
-    raise RuntimeError(f"Defina a variável de ambiente {nome} (arquivo .env ou painel da hospedagem). "
-                       f"Provedor atual: LLM_PROVIDER={llm.PROVEDOR}")
+    raise RuntimeError("Defina a variável de ambiente GEMINI_API_KEY com a sua chave do Google AI Studio "
+                       "(arquivo .env ou painel da hospedagem).")
 
 import agente  # noqa: E402
 import documentos as D  # noqa: E402
@@ -112,12 +111,12 @@ def chat():
     except llm.LLMIndisponivel as e:
         app.logger.warning("Erro da LLM: %s", e)
         if e.codigo == 429:
-            return jsonify(erro="Limite gratuito da API de IA atingido. Tente de novo em instantes."), 503
-        return jsonify(erro=f"O agente está indisponível no momento (API de IA {e.codigo or 'sem resposta'})."), 503
+            return jsonify(erro="Limite gratuito do Gemini atingido. Tente de novo em instantes."), 503
+        return jsonify(erro=f"O assistente está indisponível no momento (Gemini {e.codigo or 'sem resposta'})."), 503
     except Exception as e:
         app.logger.exception("Falha inesperada no agente")
         if any(k in type(e).__name__ for k in ("Timeout", "Connect", "Proxy", "Network")):
-            return jsonify(erro="Falha de rede ao falar com a API de IA. Tente de novo em instantes."), 503
+            return jsonify(erro="Falha de rede ao falar com o Gemini. Tente de novo em instantes."), 503
         return jsonify(erro="Erro interno no agente. Veja o log do servidor."), 500
 
     app.logger.info("setor=%s usuario=%s pergunta=%r etapas=%s", setor, usuario, mensagem[:80], r["etapas"])

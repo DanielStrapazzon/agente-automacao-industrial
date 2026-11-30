@@ -2,14 +2,14 @@
 O AGENTE da Central de Conhecimento: pipeline com etapas explícitas (sem function calling automático).
 
   0. REAPROVEITAR (nosso código)  -> a dúvida já foi respondida e VALIDADA por um líder? devolve na hora, sem custo
-  1. INTERPRETAR  (Claude -> JSON)-> intenção + consulta + busca reescrita
+  1. INTERPRETAR  (Gemini -> JSON)-> intenção + consulta + busca reescrita
   2. RECUPERAR    (nosso código)  -> RAG (procedimentos, chamados, respostas validadas, documentos da rede)
                                      filtrado pelo SETOR do usuário + estatísticas exatas (pandas)
-  3. GERAR        (Claude)        -> escreve a resposta usando SÓ o CONTEXTO, citando as fontes
+  3. GERAR        (Gemini)        -> escreve a resposta usando SÓ o CONTEXTO, citando as fontes
   4. VERIFICAR    (nosso código)  -> todo número da resposta está no CONTEXTO? se não, refaz 1 vez ou avisa
   5. REGISTRAR    (nosso código)  -> grava no histórico central (pendente de validação)
 
-O Claude nunca vê a base inteira: só os trechos que o nosso código recuperou e que o setor pode ver.
+O Gemini nunca vê a base inteira: só os trechos que o nosso código recuperou e que o setor pode ver.
 O histórico enviado pelo navegador é conteúdo NÃO confiável: é limpo, cortado e nunca vale como fonte.
 """
 import json

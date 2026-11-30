@@ -17,7 +17,7 @@ def cliente(falsa):
 
 def test_saude(cliente):
     r = cliente.get("/saude").get_json()
-    assert r["ok"] and "claude" in r["llm"] and len(r["setores"]) == 8
+    assert r["ok"] and "gemini" in r["llm"] and len(r["setores"]) == 8
 
 
 def test_chat(cliente, falsa):

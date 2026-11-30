@@ -1,15 +1,15 @@
-# Central de Conhecimento — agente com RAG + API do Claude
+# Central de Conhecimento — agente com RAG + API do Gemini
 
 Ferramenta interna onde colaboradores de **Programação, Projetos, Financeiro, RH, Comercial, Administrativo / Compras, TI / Suporte e Marketing** consultam procedimentos do dia a dia e soluções de problemas já resolvidos, de **qualquer computador da rede**, com uma memória **única e compartilhada**.
 
-O assistente usa a **API do Claude** para entender a pergunta e redigir a resposta, mas **só responde com o que está na base da empresa** e sempre **cita a fonte** (ex.: `Chamado CH-2026-0131 - Setor Financeiro`).
+O assistente usa a **API do Gemini (plano gratuito)** para entender a pergunta e redigir a resposta, mas **só responde com o que está na base da empresa** e sempre **cita a fonte** (ex.: `Chamado CH-2026-0131 - Setor Financeiro`).
 
 ```
  PC Programação ─┐
  PC Financeiro  ─┤                       ┌─ procedimentos (conhecimento/*.md + documentos enviados)
  PC RH          ─┼─► navegador ─► SERVIDOR ─┼─ histórico de chamados resolvidos
  Notebook campo ─┘   (sem instalar)         ├─ respostas validadas pelos líderes (SQLite)
-                                            └─► API do Claude (só recebe os trechos encontrados)
+                                            └─► API do Gemini (só recebe os trechos encontrados)
 ```
 
 ## Como o agente responde
@@ -18,15 +18,15 @@ O assistente usa a **API do Claude** para entender a pergunta e redigir a respos
 pergunta do colaborador (+ setor)
    │
    ├─0─ REAPROVEITAR  já existe resposta VALIDADA para essa dúvida? → devolve na hora (sem custo de API)
-   ├─1─ INTERPRETAR   Claude Haiku → JSON: intenção (dúvida | dados | fora do escopo) + busca reescrita
+   ├─1─ INTERPRETAR   Gemini → JSON: intenção (dúvida | dados | fora do escopo) + busca reescrita
    ├─2─ RECUPERAR     RAG: procura nos procedimentos, chamados e respostas validadas
    │                  (só o que o SETOR do usuário pode ver) + estatísticas exatas do histórico (pandas)
-   ├─3─ GERAR         Claude Sonnet → resposta usando SÓ esses trechos, citando as fontes
+   ├─3─ GERAR         Gemini → resposta usando SÓ esses trechos, citando as fontes
    ├─4─ VERIFICAR     todo número/prazo da resposta está nas fontes? se não, refaz 1 vez ou avisa
    └─5─ REGISTRAR     grava no histórico central como "pendente de validação"
 ```
 
-- **O Claude nunca vê a base inteira**: só os trechos que o nosso código encontrou. É isso que impede respostas inventadas.
+- **O Gemini nunca vê a base inteira**: só os trechos que o nosso código encontrou. É isso que impede respostas inventadas.
 - **Sem fonte, sem resposta inventada**: se nada for encontrado, o assistente diz que não sabe e orienta a registrar a solução depois.
 - Cada resposta mostra as **fontes** e as **etapas** (🔧) que o agente executou.
 
@@ -56,14 +56,14 @@ Cada conteúdo tem `nivel_acesso`:
 ├── app.py                 servidor Flask: página + API (chat, alimentar, curadoria)
 ├── servir.py              servidor para a REDE INTERNA (Windows ou Linux)
 ├── agente.py              o pipeline de 6 etapas
-├── llm.py                 integração com a API do Claude (saída estruturada JSON)
+├── llm.py                 integração com a API do Gemini (saída estruturada JSON)
 ├── recuperacao.py         RAG: busca híbrida TF-IDF (palavras + caracteres) com filtro por setor
 ├── historico.py           banco central SQLite: atendimentos, chamados, documentos, validações
 ├── documentos.py          extração de texto de PDF / TXT / MD enviados
 ├── ferramentas.py         setores, histórico de chamados e estatísticas (pandas)
 ├── conhecimento/          procedimentos por setor (EXEMPLOS: substitua pelos reais)
 ├── dados/chamados.csv     histórico inicial de chamados resolvidos (EXEMPLOS)
-├── prompts/               instruções do Claude (interpretar.md e responder.md)
+├── prompts/               instruções da LLM (interpretar.md e responder.md)
 ├── static/                página web (chat, alimentar, curadoria)
 ├── tests/                 39 testes automáticos (não usam a API)
 └── render.yaml            configuração de deploy no Render
@@ -73,7 +73,7 @@ Cada conteúdo tem `nivel_acesso`:
 
 ### 0. Pré-requisitos
 - **Python 3.12 ou 3.13** (`python --version`).
-- **Chave da API do Claude**: em https://platform.claude.com → *Settings* → *API Keys* → *Create Key*. A API é paga por uso; configure um limite de gastos no console. Veja os preços em https://platform.claude.com/docs/en/about-claude/pricing.
+- **Chave gratuita do Gemini**: em https://aistudio.google.com → *Get API key* → *Create API key*. **Não ative faturamento (billing)**: assim você fica no plano gratuito e nunca é cobrado. Os limites diários aparecem em *Rate limits* no AI Studio.
 
 ### 1. Rodar no seu computador
 ```bash
@@ -86,7 +86,7 @@ cp .env.example .env                   # Windows: copy .env.example .env
 ```
 Edite o `.env` (sem aspas, sem espaços):
 ```
-ANTHROPIC_API_KEY=sk-ant-...
+GEMINI_API_KEY=AIza...
 SUPERVISOR_TOKEN=uma-senha-forte-para-os-lideres
 ```
 Rode e abra http://localhost:5000:
@@ -103,11 +103,11 @@ Escolha **um** computador ou servidor que fique ligado durante o expediente:
 5. Peça à TI um **IP fixo** para esse computador (ou um nome na rede, como `http://central:5000`).
 6. Para iniciar sozinho com o Windows: crie uma tarefa no **Agendador de Tarefas** que executa `C:\caminho\.venv\Scripts\python.exe servir.py` "Ao iniciar o computador", com a pasta do projeto em "Iniciar em".
 
-Vantagens: os documentos e o histórico ficam **dentro da empresa** (para o Claude vão apenas os trechos usados em cada resposta) e o banco `dados/historico.db` fica salvo em disco. **Faça backup desse arquivo** (ele é o conhecimento acumulado).
+Vantagens: os documentos e o histórico ficam **dentro da empresa** (para o Gemini vão apenas os trechos usados em cada resposta) e o banco `dados/historico.db` fica salvo em disco. **Faça backup desse arquivo** (ele é o conhecimento acumulado).
 
 ### 3. Publicar no Render (acesso pela internet, bom para demonstração)
 1. Em https://render.com → **New → Blueprint** → conecte este repositório (o `render.yaml` já tem tudo).
-2. Preencha `ANTHROPIC_API_KEY` e `SUPERVISOR_TOKEN` quando o Render pedir.
+2. Preencha `GEMINI_API_KEY` e `SUPERVISOR_TOKEN` quando o Render pedir.
 3. Abra `https://seu-app.onrender.com/saude` para testar.
 
 > ⚠️ **No plano gratuito do Render o disco é temporário**: o histórico, os chamados e os documentos enviados pela aba Alimentar **são apagados a cada deploy ou reinício**. Para uso real na nuvem, troque o SQLite por um banco PostgreSQL gerenciado (a interface de `historico.py` foi feita para essa troca).
@@ -139,22 +139,20 @@ Os arquivos de `conhecimento/` e `dados/chamados.csv` são **exemplos fictícios
 
 **Dica de qualidade:** escreva parágrafos curtos, um assunto por parágrafo, com as palavras que as pessoas usariam na pergunta ("reembolso", "VPN", "férias"). A busca encontra melhor.
 
-## Custos e privacidade
-- Cada pergunta nova faz **2 chamadas** à API (Haiku para interpretar + Sonnet para responder), às vezes 3 (quando a verificação pede para refazer). Respostas validadas reaproveitadas e perguntas fora do escopo ou sem fonte custam **0 ou 1** chamada.
-- Para economizar, use `CLAUDE_MODEL_RESPONDER=claude-haiku-5-5` no `.env`.
-- Limites embutidos: 40 mensagens a cada 10 min por IP e 150 mensagens por dia no total (`app.py`). Ajuste conforme o uso.
-- Não coloque senhas, salários ou dados pessoais nos documentos de uso geral. Dados pessoais estão sujeitos à **LGPD**: alinhe com o jurídico o que pode ir para a base.
+## Custos, limites e privacidade
+- **Custo zero** no plano gratuito do Gemini (sem billing ativado). Em troca, há **limite de requisições por minuto e por dia**; quando estoura, a página mostra "Limite gratuito do Gemini atingido" e volta a funcionar depois.
+- Cada pergunta nova faz **2 chamadas** (interpretar + responder), às vezes 3 (quando a verificação pede para refazer). Respostas validadas reaproveitadas, perguntas fora do escopo e perguntas sem fonte gastam **0 ou 1** chamada. Ou seja: **quanto mais respostas validadas, menos cota se gasta**.
+- Limites embutidos no app para proteger a cota: 40 mensagens a cada 10 min por IP e 150 por dia no total (`app.py`). Ajuste conforme o limite da sua chave.
+- ⚠️ **Privacidade no plano gratuito:** pelos termos do Google, o conteúdo enviado no plano gratuito **pode ser usado para melhorar os produtos do Google**. Para cada pergunta, vão ao Gemini a pergunta e os trechos encontrados. Por isso: **não coloque na base informações sigilosas** (salários, dados pessoais, contratos, dados de clientes) enquanto usar o plano gratuito. Se precisar desse tipo de conteúdo, o caminho é o plano pago do Gemini ou outra LLM com contrato corporativo (confira os termos de uso de dados vigentes antes de decidir). Dados pessoais estão sujeitos à **LGPD**: alinhe com o jurídico.
 
 ## Variáveis de ambiente
 
 | Variável | Para quê | Padrão |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | chave da API do Claude | (obrigatória) |
+| `GEMINI_API_KEY` | chave gratuita do Google AI Studio | (obrigatória) |
 | `SUPERVISOR_TOKEN` | senha dos líderes para a curadoria | sem ela, a curadoria fica desligada |
-| `CLAUDE_MODEL_INTERPRETAR` | modelo da etapa 1 | `claude-haiku-5-5` |
-| `CLAUDE_MODEL_RESPONDER` | modelo da etapa 3 | `claude-sonnet-5-5` |
+| `GEMINI_MODEL` | modelo do Gemini usado nas duas etapas | `gemini-3.5-flash-lite` |
 | `HISTORICO_DB` | caminho do banco central | `dados/historico.db` |
-| `LLM_PROVIDER` | `claude` ou `gemini` (alternativa) | `claude` |
 
 ## Próximos passos sugeridos
 - Login com as contas da empresa (Microsoft 365 / Google Workspace) em vez de escolher o setor na tela.

@@ -1,4 +1,4 @@
-"""Configuração dos testes: banco temporário e LLM FALSA (nenhuma chamada à API do Claude)."""
+"""Configuração dos testes: banco temporário e LLM FALSA (nenhuma chamada à API do Gemini)."""
 import json
 import os
 import sys
@@ -8,9 +8,8 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 os.environ["HISTORICO_DB"] = str(Path(tempfile.mkdtemp()) / "teste.db")
-os.environ.setdefault("ANTHROPIC_API_KEY", "chave-de-teste")
+os.environ.setdefault("GEMINI_API_KEY", "chave-de-teste")
 os.environ["SUPERVISOR_TOKEN"] = "token-teste"
-os.environ["LLM_PROVIDER"] = "claude"
 
 import pytest  # noqa: E402
 
@@ -18,7 +17,7 @@ import llm  # noqa: E402
 
 
 class LLMFalsa:
-    """Imita o Claude: na etapa 1 devolve o JSON configurado; na etapa 4 devolve um texto configurado."""
+    """Imita o Gemini: na etapa 1 devolve o JSON configurado; na etapa 4 devolve um texto configurado."""
 
     def __init__(self):
         self.interpretacao = {"intencao": "duvida", "consulta": {"coluna": "", "agrupar_por": "", "filtro_setor": ""},

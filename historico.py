@@ -2,8 +2,8 @@
 HISTÓRICO CENTRAL (etapa 6) — a "memória compartilhada" do PDF de arquitetura.
 
 Todas as máquinas/usuários gravam aqui cada pergunta e resposta. O registro segue a estrutura do PDF:
-  id_registro, setor, nivel_acesso, data_criacao, usuario_origem, pergunta_usuario, resposta_claude
-  (aqui: resposta_agente, porque a LLM pode ser Gemini ou Claude), fontes_citadas, validado_por_supervisor
+  id_registro, setor, nivel_acesso, data_criacao, usuario_origem, pergunta_usuario, resposta (aqui: resposta_agente),
+  fontes_citadas, validado_por_supervisor
 
 Ciclo de aprendizado SEM retreinar a LLM:
   1. o agente responde e o registro fica "pendente";
