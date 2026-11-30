@@ -6,6 +6,20 @@ Ferramenta interna onde os colaboradores consultam procedimentos do dia a dia e 
 
 O assistente usa a **API do Gemini (plano gratuito)** para entender a pergunta e redigir a resposta, mas **só responde com o que está na base da empresa** e sempre **cita a fonte** (ex.: `Chamado CH-2026-0131 - Setor Financeiro`).
 
+## 🔗 Acessar a central
+
+| Onde | Link |
+|---|---|
+| **Render (internet)** | _ainda não publicado_ — depois do deploy, troque por `https://SEU-SERVICO.onrender.com` |
+| **Rede interna da empresa** | `http://IP-DO-SERVIDOR:5000` (o endereço aparece na tela ao rodar `python servir.py`) |
+| **Teste rápido (está no ar?)** | acrescente `/saude` ao link, ex.: `https://SEU-SERVICO.onrender.com/saude` |
+
+**Publicar no Render com um clique:**
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/DanielStrapazzon/agente-automacao-industrial)
+
+O botão abre o Render já com a configuração do `render.yaml`; ele só pede as senhas (`GEMINI_API_KEY`, `TOKENS_LIDERES`, `SUPERVISOR_TOKEN`). O passo a passo completo está em [Publicar no Render](#3-publicar-no-render-acesso-pela-internet-bom-para-demonstração).
+
 ```
  PC Programação ─┐
  PC Financeiro  ─┤                       ┌─ procedimentos (conhecimento/*.md + documentos enviados)
@@ -136,12 +150,21 @@ Escolha **um** computador ou servidor que fique ligado durante o expediente:
 Vantagens: os documentos e o histórico ficam **dentro da empresa** (para o Gemini vão apenas os trechos usados em cada resposta) e ficam salvos em disco. **Faça backup do arquivo `dados/historico.db` e da pasta `dados/arquivos/`** (são o conhecimento acumulado e os modelos enviados).
 
 ### 3. Publicar no Render (acesso pela internet, bom para demonstração)
-1. Em https://render.com → **New → Blueprint** → conecte este repositório (o `render.yaml` já tem tudo).
-2. Preencha `GEMINI_API_KEY`, `TOKENS_LIDERES` e `SUPERVISOR_TOKEN` quando o Render pedir.
-3. Abra `https://seu-app.onrender.com/saude` para testar.
+1. Crie uma conta gratuita em https://render.com, entrando com a sua conta do GitHub (assim o Render enxerga o repositório, inclusive se ele for privado).
+2. Clique no botão **Deploy to Render** do início deste README (ou, no painel do Render: **New → Blueprint** → escolha este repositório).
+3. O Render lê o `render.yaml` e pede três valores. Cole os mesmos do seu `.env`:
+   - `GEMINI_API_KEY`
+   - `TOKENS_LIDERES` (ex.: `Programação=senha1;Projetos=senha2`)
+   - `SUPERVISOR_TOKEN`
+4. Clique em **Apply / Deploy** e espere o build terminar (alguns minutos). O status muda para **Live**.
+5. O link aparece no topo da página do serviço, no formato `https://central-de-conhecimento.onrender.com` (se o nome já estiver em uso, o Render acrescenta letras ao final).
+6. Teste abrindo `…/saude`. Depois abra o link principal e **atualize a tabela [Acessar a central](#-acessar-a-central)** deste README com o endereço.
 
-> ⚠️ **No plano gratuito do Render o disco é temporário**: o histórico, os chamados, os documentos e os modelos enviados pela aba Alimentar **são apagados a cada deploy ou reinício**. Para uso real na nuvem, troque o SQLite por um banco PostgreSQL gerenciado (a interface de `historico.py` foi feita para essa troca).
+A cada `git push` na branch `main`, o Render publica a nova versão sozinho.
+
+> ⚠️ **No plano gratuito do Render o disco é temporário**: o histórico, os chamados, os documentos e os modelos enviados pela aba Alimentar **são apagados a cada deploy ou reinício**. Use o Render para demonstrar e testar; para o uso do dia a dia, use o servidor na rede interna (passo 2) ou um banco PostgreSQL externo.
 > O plano gratuito "dorme" após alguns minutos sem acesso; a primeira abertura demora cerca de 1 minuto.
+> Se o chat responder "Gemini 403" só no Render (e funcionar no seu PC), o Google pode estar recusando chamadas vindas do servidor do Render; nesse caso, use o servidor na rede interna.
 
 ### 4. Testar
 ```bash
