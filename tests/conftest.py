@@ -10,6 +10,7 @@ sys.path.insert(0, str(RAIZ))
 os.environ["HISTORICO_DB"] = str(Path(tempfile.mkdtemp()) / "teste.db")
 os.environ.setdefault("GEMINI_API_KEY", "chave-de-teste")
 os.environ["SUPERVISOR_TOKEN"] = "token-teste"
+os.environ["TOKENS_LIDERES"] = "Programação=lider-prog;Projetos=lider-proj"
 
 import pytest  # noqa: E402
 

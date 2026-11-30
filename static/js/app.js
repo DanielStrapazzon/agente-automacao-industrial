@@ -7,9 +7,8 @@ const historico = [];                                    // [{papel: "user"|"mod
 // ---------------------------------------------------------------- preferências do PC (setor e identificação)
 function lerPref(chave, padrao) { try { return localStorage.getItem(chave) || padrao; } catch { return padrao; } }
 function salvarPref(chave, valor) { try { localStorage.setItem(chave, valor); } catch { /* navegador sem storage */ } }
-$("#setor").value = lerPref("setor", "Programação");
 $("#usuario").value = lerPref("usuario", "");
-$("#setor").addEventListener("change", (e) => salvarPref("setor", e.target.value));
+$("#setor").addEventListener("change", (e) => { salvarPref("setor", e.target.value); mostrarExemplos(); });
 $("#usuario").addEventListener("change", (e) => salvarPref("usuario", e.target.value.trim()));
 const identificacao = () => ({ setor: $("#setor").value, usuario: $("#usuario").value.trim() || "web" });
 
@@ -45,9 +44,8 @@ function el(tag, classe, texto) {
 
 // ---------------------------------------------------------------- chat
 const caixa = $("#mensagens");
-const BOAS_VINDAS = "Olá! Sou o assistente da Central de Conhecimento. Pergunte sobre procedimentos internos " +
-  "(RH, Financeiro, Compras, TI, Projetos, Programação, Comercial, Marketing) ou descreva um problema: eu procuro " +
-  "nos documentos da empresa e nos problemas que os colegas já resolveram.";
+let BOAS_VINDAS = "Olá! Sou o assistente da Central de Conhecimento. Pergunte sobre um procedimento interno ou " +
+  "descreva um problema: eu procuro nos documentos da empresa e nos problemas que os colegas já resolveram.";
 
 function mostrar(texto, classe, extra = {}) {
   const div = el("div", "msg " + classe);
@@ -90,9 +88,32 @@ const alerta = (texto) => mostrar("⚠️ " + texto, "erro");
 function novaConversa() { historico.length = 0; caixa.innerHTML = ""; mostrar(BOAS_VINDAS, "model"); }
 novaConversa();
 $("#nova").addEventListener("click", novaConversa);
-document.querySelectorAll("#exemplos button").forEach((b) => b.addEventListener("click", () => {
-  $("#entrada").value = b.textContent; $("#form-chat").requestSubmit();
-}));
+
+// setores ativos e exemplos vêm do servidor (config/central.json): escalar não exige mexer na página
+let EXEMPLOS = {};
+function mostrarExemplos() {
+  const caixaEx = $("#exemplos");
+  caixaEx.innerHTML = "";
+  (EXEMPLOS[$("#setor").value] || []).forEach((texto) => {
+    const b = el("button", "", texto);
+    b.type = "button";
+    b.addEventListener("click", () => { $("#entrada").value = texto; $("#form-chat").requestSubmit(); });
+    caixaEx.appendChild(b);
+  });
+}
+fetch("/saude").then((r) => r.json()).then((info) => {
+  EXEMPLOS = info.exemplos || {};
+  const sel = $("#setor");
+  info.setores.forEach((s) => sel.appendChild(el("option", "", s)));
+  const salvo = lerPref("setor", "");
+  sel.value = info.setores.includes(salvo) ? salvo : info.setores[0];
+  if (info.nome) { document.title = info.nome; $("header h1").textContent = info.nome; }
+  BOAS_VINDAS = `Olá! Sou o assistente da ${info.nome || "Central de Conhecimento"}. Por enquanto atendo ` +
+    `${info.setores.join(" e ")}. Pergunte sobre um procedimento ou descreva um problema: eu procuro nos ` +
+    "documentos da empresa e nos problemas que os colegas já resolveram.";
+  if (!historico.length) novaConversa();
+  mostrarExemplos();
+}).catch(() => alerta("Não consegui falar com o servidor. Confira a conexão com a rede da empresa."));
 
 $("#form-chat").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -151,9 +172,10 @@ async function carregarPendencias(form) {
   const lista = $("#pendencias");
   const r = await postar("/api/pendentes", { token: $("#token").value });
   lista.innerHTML = "";
+  if (form) status(form, r.perfil === "admin" ? "Administrador: vendo todos os setores." : `Líder do setor ${r.setor}.`, true);
   if (!r.itens.length) lista.appendChild(el("p", "dica", "Nenhuma pendência. 🎉"));
   r.itens.forEach((item) => lista.appendChild(cartaoPendencia(item)));
-  if (form) status(form, `${r.itens.length} pendência(s).`, true);
+  $("#titulo-pendencias").textContent = `Pendências de validação (${r.itens.length})`;
 }
 
 function cartaoPendencia(item) {
@@ -182,10 +204,80 @@ function cartaoPendencia(item) {
   return c;
 }
 
+function kpi(valor, rotulo) {
+  const k = el("div", "kpi");
+  k.append(el("div", "valor", String(valor)), el("div", "rotulo", rotulo));
+  return k;
+}
+
+function grafico(titulo, dados, rotuloCurto = (k) => k) {
+  const bloco = el("div");
+  bloco.appendChild(el("h3", "", titulo));
+  const chaves = Object.keys(dados);
+  if (!chaves.length) { bloco.appendChild(el("p", "dica", "Sem dados ainda.")); return bloco; }
+  const maximo = Math.max(...Object.values(dados));
+  const barras = el("div", "barras"), eixo = el("div", "eixo");
+  chaves.forEach((k) => {
+    const b = el("div", "barra");
+    b.style.height = `${Math.max(2, (dados[k] / maximo) * 100)}%`;
+    b.title = `${k}: ${dados[k]}`;
+    barras.appendChild(b);
+    eixo.appendChild(el("span", "", rotuloCurto(k)));
+  });
+  bloco.append(barras, eixo);
+  return bloco;
+}
+
+async function carregarMetricas() {
+  const m = await postar("/api/metricas", { token: $("#token").value, dias: 30 });
+  const caixaM = $("#metricas");
+  caixaM.innerHTML = "";
+  const p = el("div", "painel-metricas");
+  p.appendChild(el("h2", "", `Uso do piloto — últimos ${m.periodo_dias} dias (${m.setor})`));
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const kpis = el("div", "kpis");
+  kpis.append(
+    kpi(m.perguntas, "perguntas feitas"),
+    kpi(m.usuarios_distintos, "pessoas diferentes"),
+    kpi(pct(m.taxa_reaproveitamento), "respondidas pelo histórico validado"),
+    kpi(pct(m.taxa_sem_fonte), "sem fonte (falta documentar)"),
+    kpi(`${m.votos_util} / ${m.votos_nao_util}`, "👍 útil / 👎 não ajudou"),
+    kpi(m.respostas_validadas, "respostas validadas"),
+    kpi(m.chamadas_llm_pico_dia, "chamadas ao Gemini no dia de pico"),
+    kpi(m.erros_de_cota_ou_api, "erros de cota ou da API"));
+  p.appendChild(kpis);
+  // completa com zero as horas do expediente e os últimos 14 dias, para o gráfico mostrar o "formato" do uso
+  const horas = {};
+  for (let h = 6; h <= 22; h++) horas[`${String(h).padStart(2, "0")}h`] = 0;
+  Object.entries(m.por_hora).forEach(([h, n]) => { horas[h] = n; });
+  const dias = {};
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86400000);
+    dias[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`] = 0;
+  }
+  Object.entries(m.por_dia).forEach(([d, n]) => { if (d in dias) dias[d] = n; });
+  p.appendChild(grafico("Perguntas por hora do dia (horário de pico)", Object.fromEntries(Object.entries(horas).sort())));
+  p.appendChild(grafico("Perguntas por dia (últimos 14 dias)", dias, (k) => k.slice(8)));
+  p.appendChild(el("h3", "", "Perguntas que ficaram sem fonte (documente estes assuntos)"));
+  if (!m.perguntas_sem_fonte.length) p.appendChild(el("p", "dica", "Nenhuma até agora. 🎉"));
+  const ul = el("ul", "lista-sem-fonte");
+  m.perguntas_sem_fonte.forEach((s) => {
+    const li = el("li", "", s.pergunta + " ");
+    li.appendChild(el("span", "meta", `(${s.setor}, ${s.data.slice(0, 10)})`));
+    ul.appendChild(li);
+  });
+  p.appendChild(ul);
+  caixaM.appendChild(p);
+}
+
 $("#form-supervisor").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const form = ev.target, botao = form.querySelector("button");
   botao.disabled = true;
-  try { await carregarPendencias(form); } catch (e) { status(form, e.message, false); }
+  try {
+    await carregarPendencias(form);
+    $("#titulo-pendencias").hidden = false;
+    await carregarMetricas();
+  } catch (e) { status(form, e.message, false); }
   finally { botao.disabled = false; }
 });

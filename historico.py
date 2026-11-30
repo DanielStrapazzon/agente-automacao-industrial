@@ -50,6 +50,19 @@ CREATE TABLE IF NOT EXISTS registros (
 );
 CREATE INDEX IF NOT EXISTS idx_validado ON registros (validado_por_supervisor, setor);
 
+-- um evento por pergunta feita no chat (inclusive as que não geram registro), para as MÉTRICAS do piloto
+CREATE TABLE IF NOT EXISTS eventos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    data_hora TEXT NOT NULL,
+    setor TEXT NOT NULL,
+    usuario_origem TEXT NOT NULL,
+    resultado TEXT NOT NULL,          -- respondida | reaproveitada | sem_fonte | fora_escopo | erro_llm
+    chamadas_llm INTEGER NOT NULL DEFAULT 0,
+    pergunta TEXT NOT NULL,
+    id_registro TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_eventos_data ON eventos (data_hora);
+
 -- chamados resolvidos registrados pelos PCs da rede (mesmas colunas de dados/chamados.csv)
 CREATE TABLE IF NOT EXISTS chamados (
     id_registro TEXT PRIMARY KEY,
@@ -301,8 +314,8 @@ def documentos(apenas_validados: bool = True) -> list[dict]:
         return [dict(l) for l in con.execute(sql + " ORDER BY id_registro").fetchall()]
 
 
-def pendentes(limite: int = 50) -> list[dict]:
-    """Fila de curadoria do supervisor: tudo que ainda não foi validado."""
+def pendentes(limite: int = 50, setor: str | None = None) -> list[dict]:
+    """Fila de curadoria: tudo que ainda não foi validado (de um setor, ou de todos para o administrador)."""
     itens = [{"tipo": "atendimento", "id_registro": r["id_registro"], "setor": r["setor"], "data": r["data_criacao"],
               "usuario_origem": r["usuario_origem"], "titulo": r["pergunta_usuario"], "conteudo": r["resposta_agente"],
               "votos_util": r["votos_util"], "votos_nao_util": r["votos_nao_util"]}
@@ -316,4 +329,77 @@ def pendentes(limite: int = 50) -> list[dict]:
                "usuario_origem": d["usuario_origem"], "titulo": f"{d['titulo']} ({d['nome_arquivo']}, {d['nivel_acesso']})",
                "conteudo": d["texto"][:1200] + ("…" if len(d["texto"]) > 1200 else "")}
               for d in documentos(apenas_validados=False) if not d["validado_por_supervisor"]]
+    if setor:
+        itens = [i for i in itens if i["setor"] == setor]
     return sorted(itens, key=lambda i: i["data"], reverse=True)[:limite]
+
+
+def setor_do_item(tipo: str, id_registro: str) -> str | None:
+    """Setor dono de um atendimento, chamado ou documento (para o líder só validar o que é do seu setor)."""
+    tabela = TABELAS.get(tipo)
+    if not tabela:
+        return None
+    with _conectar() as con:
+        linha = con.execute(f"SELECT setor FROM {tabela} WHERE id_registro = ?", (id_registro,)).fetchone()
+    return linha[0] if linha else None
+
+
+# ================================================================ MÉTRICAS DO PILOTO
+FUSO = os.environ.get("FUSO_HORARIO", "America/Sao_Paulo")
+
+
+def registrar_evento(setor: str, usuario_origem: str, resultado: str, chamadas_llm: int, pergunta: str,
+                     id_registro: str | None = None):
+    with _trava, _conectar() as con:
+        con.execute("INSERT INTO eventos (data_hora, setor, usuario_origem, resultado, chamadas_llm, pergunta, id_registro)"
+                    " VALUES (?,?,?,?,?,?,?)", (_agora(), setor, usuario_origem[:80], resultado, int(chamadas_llm),
+                                                pergunta[:500], id_registro))
+
+
+def metricas(dias: int = 30, setor: str | None = None) -> dict:
+    """Números do piloto: volume, horário de pico, consumo da API, utilidade e o que falta documentar."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    fuso = ZoneInfo(FUSO)
+    desde = (datetime.now(timezone.utc) - timedelta(days=dias)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    sql, params = "SELECT * FROM eventos WHERE data_hora >= ?", [desde]
+    if setor:
+        sql += " AND setor = ?"
+        params.append(setor)
+    with _conectar() as con:
+        eventos = [dict(l) for l in con.execute(sql, params).fetchall()]
+        filtro = " AND setor = ?" if setor else ""
+        votos = con.execute("SELECT COALESCE(SUM(votos_util),0), COALESCE(SUM(votos_nao_util),0) FROM registros"
+                            f" WHERE data_criacao >= ?{filtro}", params).fetchone()
+        validadas = con.execute(f"SELECT COUNT(*) FROM registros WHERE validado_por_supervisor = 1{filtro}",
+                                params[1:]).fetchone()[0]
+    por_resultado, por_dia, por_hora, por_setor, chamadas_dia, usuarios = {}, {}, {}, {}, {}, set()
+    for e in eventos:
+        local = datetime.strptime(e["data_hora"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(fuso)
+        dia, hora = local.strftime("%Y-%m-%d"), f"{local.hour:02d}h"
+        por_resultado[e["resultado"]] = por_resultado.get(e["resultado"], 0) + 1
+        por_dia[dia] = por_dia.get(dia, 0) + 1
+        por_hora[hora] = por_hora.get(hora, 0) + 1
+        por_setor[e["setor"]] = por_setor.get(e["setor"], 0) + 1
+        chamadas_dia[dia] = chamadas_dia.get(dia, 0) + e["chamadas_llm"]
+        usuarios.add(e["usuario_origem"])
+    total = len(eventos)
+    sem_fonte = [e for e in eventos if e["resultado"] == "sem_fonte"]
+    return {
+        "periodo_dias": dias, "setor": setor or "todos",
+        "perguntas": total,
+        "usuarios_distintos": len(usuarios),
+        "por_resultado": por_resultado,
+        "taxa_reaproveitamento": round(por_resultado.get("reaproveitada", 0) / total, 3) if total else 0,
+        "taxa_sem_fonte": round(len(sem_fonte) / total, 3) if total else 0,
+        "votos_util": int(votos[0]), "votos_nao_util": int(votos[1]),
+        "respostas_validadas": int(validadas),
+        "por_dia": dict(sorted(por_dia.items())),
+        "por_hora": dict(sorted(por_hora.items())),
+        "por_setor": por_setor,
+        "chamadas_llm_total": sum(chamadas_dia.values()),
+        "chamadas_llm_pico_dia": max(chamadas_dia.values(), default=0),
+        "erros_de_cota_ou_api": por_resultado.get("erro_llm", 0),
+        "perguntas_sem_fonte": [{"data": e["data_hora"], "setor": e["setor"], "pergunta": e["pergunta"]}
+                                for e in sorted(sem_fonte, key=lambda e: e["data_hora"], reverse=True)[:30]],
+    }

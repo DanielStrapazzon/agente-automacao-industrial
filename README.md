@@ -1,6 +1,8 @@
 # Central de Conhecimento — agente com RAG + API do Gemini
 
-Ferramenta interna onde colaboradores de **Programação, Projetos, Financeiro, RH, Comercial, Administrativo / Compras, TI / Suporte e Marketing** consultam procedimentos do dia a dia e soluções de problemas já resolvidos, de **qualquer computador da rede**, com uma memória **única e compartilhada**.
+Ferramenta interna onde os colaboradores consultam procedimentos do dia a dia e soluções de problemas já resolvidos, de **qualquer computador da rede**, com uma memória **única e compartilhada**.
+
+> **Piloto:** a central começa com **Programação** e **Projetos**. Financeiro, RH, Comercial, Administrativo / Compras, TI / Suporte e Marketing já têm conteúdo de exemplo pronto e são ativados com **uma linha de configuração** (veja [Escalando para novos setores](#escalando-para-novos-setores)).
 
 O assistente usa a **API do Gemini (plano gratuito)** para entender a pergunta e redigir a resposta, mas **só responde com o que está na base da empresa** e sempre **cita a fonte** (ex.: `Chamado CH-2026-0131 - Setor Financeiro`).
 
@@ -46,9 +48,23 @@ Validou → o conteúdo passa a valer **na hora, em todos os computadores**, sem
 ### Controle de acesso por setor
 Cada conteúdo tem `nivel_acesso`:
 - `interno_geral`: todos os setores veem;
-- `restrito_setor`: só o setor dono vê (ex.: `conhecimento/rh_folha_restrito.md` só aparece para o RH).
+- `restrito_setor`: só o setor dono vê.
 
-> ⚠️ O setor é escolhido na própria página (não há login). Isso basta para organizar o conteúdo, mas **não é segurança forte**. Para conteúdo realmente sigiloso, o próximo passo é autenticar pelo login da empresa (Active Directory / Microsoft 365).
+### Líderes e administrador
+- **Líder de setor** (`TOKENS_LIDERES`): valida e vê as métricas **somente do próprio setor**. O líder de Projetos não consegue validar um item da Programação.
+- **Administrador** (`SUPERVISOR_TOKEN`): valida e vê as métricas de **todos** os setores.
+
+> ⚠️ O setor do colaborador é escolhido na própria página (não há login). Isso basta para organizar o conteúdo, mas **não é segurança forte**. Para conteúdo realmente sigiloso, o próximo passo é autenticar pelo login da empresa (Active Directory / Microsoft 365 / Google).
+
+## Métricas do piloto
+Na aba **Curadoria**, depois de entrar com o token, aparece o painel dos últimos 30 dias:
+- perguntas feitas e pessoas diferentes que usaram;
+- **horário de pico** (perguntas por hora) e perguntas por dia;
+- % respondida pelo **histórico validado** (custo zero de API) e votos 👍 / 👎;
+- chamadas ao Gemini no dia de pico e **erros de cota**: mostram se o plano gratuito está dando conta;
+- **perguntas que ficaram sem fonte**: a lista do que falta documentar. É o principal guia para melhorar a base.
+
+Sugestão para avaliar o piloto depois de 2 a 4 semanas: pessoas usando, % de 👍, % sem fonte caindo semana a semana e se houve erros de cota.
 
 ## Estrutura
 
@@ -61,11 +77,12 @@ Cada conteúdo tem `nivel_acesso`:
 ├── historico.py           banco central SQLite: atendimentos, chamados, documentos, validações
 ├── documentos.py          extração de texto de PDF / TXT / MD enviados
 ├── ferramentas.py         setores, histórico de chamados e estatísticas (pandas)
+├── config/central.json    setores ATIVOS, setores disponíveis e exemplos de perguntas
 ├── conhecimento/          procedimentos por setor (EXEMPLOS: substitua pelos reais)
 ├── dados/chamados.csv     histórico inicial de chamados resolvidos (EXEMPLOS)
 ├── prompts/               instruções da LLM (interpretar.md e responder.md)
 ├── static/                página web (chat, alimentar, curadoria)
-├── tests/                 39 testes automáticos (não usam a API)
+├── tests/                 45 testes automáticos (não usam a API)
 └── render.yaml            configuração de deploy no Render
 ```
 
@@ -87,7 +104,8 @@ cp .env.example .env                   # Windows: copy .env.example .env
 Edite o `.env` (sem aspas, sem espaços):
 ```
 GEMINI_API_KEY=AIza...
-SUPERVISOR_TOKEN=uma-senha-forte-para-os-lideres
+TOKENS_LIDERES=Programação=senha-lider-prog;Projetos=senha-lider-proj
+SUPERVISOR_TOKEN=senha-do-administrador
 ```
 Rode e abra http://localhost:5000:
 ```bash
@@ -107,7 +125,7 @@ Vantagens: os documentos e o histórico ficam **dentro da empresa** (para o Gemi
 
 ### 3. Publicar no Render (acesso pela internet, bom para demonstração)
 1. Em https://render.com → **New → Blueprint** → conecte este repositório (o `render.yaml` já tem tudo).
-2. Preencha `GEMINI_API_KEY` e `SUPERVISOR_TOKEN` quando o Render pedir.
+2. Preencha `GEMINI_API_KEY`, `TOKENS_LIDERES` e `SUPERVISOR_TOKEN` quando o Render pedir.
 3. Abra `https://seu-app.onrender.com/saude` para testar.
 
 > ⚠️ **No plano gratuito do Render o disco é temporário**: o histórico, os chamados e os documentos enviados pela aba Alimentar **são apagados a cada deploy ou reinício**. Para uso real na nuvem, troque o SQLite por um banco PostgreSQL gerenciado (a interface de `historico.py` foi feita para essa troca).
@@ -116,7 +134,7 @@ Vantagens: os documentos e o histórico ficam **dentro da empresa** (para o Gemi
 ### 4. Testar
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q          # 39 testes, sem gastar API
+python -m pytest -q          # 45 testes, sem gastar API
 ```
 
 ## Substituindo os exemplos pelo conteúdo real da empresa
@@ -135,9 +153,30 @@ Os arquivos de `conhecimento/` e `dados/chamados.csv` são **exemplos fictícios
    ```
    Ou envie PDFs pela aba **Alimentar** (precisam ter texto selecionável; PDF escaneado precisa de OCR antes).
 2. **Chamados antigos**: exporte do sistema de chamados para `dados/chamados.csv` (separador `;`) com as colunas `id_registro;data;setor;categoria;assunto;problema;causa;solucao;tempo_resolucao_min`.
-3. **Setores**: a lista fica em `ferramentas.py` (`SETORES`) e no `<select>` de `static/index.html`.
+3. **Setores**: ficam em `config/central.json` (veja a seção abaixo).
 
 **Dica de qualidade:** escreva parágrafos curtos, um assunto por parágrafo, com as palavras que as pessoas usariam na pergunta ("reembolso", "VPN", "férias"). A busca encontra melhor.
+
+## Escalando para novos setores
+Tudo o que muda de um setor para outro está em **configuração e conteúdo**, não no código:
+
+1. **Ative o setor** em `config/central.json`, movendo o nome de `setores_disponiveis` para `setores_ativos`:
+   ```json
+   "setores_ativos": ["Programação", "Projetos", "Financeiro"],
+   ```
+   Opcional: acrescente em `exemplos` as perguntas de exemplo que aparecem como botões para esse setor.
+2. **Revise o conteúdo** do setor em `conhecimento/` (os arquivos de exemplo já existem, como `financeiro_procedimentos.md`) e os chamados dele em `dados/chamados.csv`. Substitua pelos procedimentos reais.
+3. **Crie a senha do líder** acrescentando o setor em `TOKENS_LIDERES` (`...;Financeiro=senha-do-lider`).
+4. **Reinicie o servidor.** O setor aparece na lista da página e o conteúdo dele passa a ser buscado.
+5. Acompanhe as métricas do novo setor nas primeiras semanas, principalmente as perguntas **sem fonte**.
+
+Para criar um setor que não está na lista, acrescente o nome em `setores_ativos` e use exatamente esse nome no cabeçalho `setor:` dos documentos.
+
+**Quando a central crescer**, estes são os sinais de que é hora de evoluir a infraestrutura:
+- erros de cota frequentes → ativar o faturamento do Gemini (o código não muda);
+- vários milhares de documentos ou busca ficando imprecisa → embeddings com PostgreSQL + pgvector;
+- conteúdo sigiloso ou muitos setores → login com as contas da empresa;
+- mais de um servidor ou uso na nuvem → trocar o SQLite por PostgreSQL.
 
 ## Custos, limites e privacidade
 - **Custo zero** no plano gratuito do Gemini (sem billing ativado). Em troca, há **limite de requisições por minuto e por dia**; quando estoura, a página mostra "Limite gratuito do Gemini atingido" e volta a funcionar depois.
@@ -150,9 +189,11 @@ Os arquivos de `conhecimento/` e `dados/chamados.csv` são **exemplos fictícios
 | Variável | Para quê | Padrão |
 |---|---|---|
 | `GEMINI_API_KEY` | chave gratuita do Google AI Studio | (obrigatória) |
-| `SUPERVISOR_TOKEN` | senha dos líderes para a curadoria | sem ela, a curadoria fica desligada |
+| `TOKENS_LIDERES` | senha de cada líder: `Setor=senha;Setor=senha` | — |
+| `SUPERVISOR_TOKEN` | senha de administrador (todos os setores) | sem nenhum token, a curadoria fica desligada |
 | `GEMINI_MODEL` | modelo do Gemini usado nas duas etapas | `gemini-3.5-flash-lite` |
 | `HISTORICO_DB` | caminho do banco central | `dados/historico.db` |
+| `FUSO_HORARIO` | fuso das métricas por hora | `America/Sao_Paulo` |
 
 ## Próximos passos sugeridos
 - Login com as contas da empresa (Microsoft 365 / Google Workspace) em vez de escolher o setor na tela.

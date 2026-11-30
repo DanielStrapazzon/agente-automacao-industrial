@@ -20,7 +20,8 @@ Vários PCs na rede: rode UM servidor e abra http://IP-DO-SERVIDOR:5000 nos outr
 
 As chaves ficam SÓ no servidor (variáveis de ambiente):
   GEMINI_API_KEY     = chave gratuita do Google AI Studio
-  SUPERVISOR_TOKEN   = senha dos líderes de setor para validar conteúdo (curadoria)
+  TOKENS_LIDERES     = senha de cada líder, só para o próprio setor:  Programação=senha1;Projetos=senha2
+  SUPERVISOR_TOKEN   = senha de ADMINISTRADOR da central (valida e vê métricas de todos os setores)
 
 Local:     python app.py  -> http://localhost:5000
 Render:    gunicorn app:app --workers 1 --threads 4 --timeout 120
@@ -53,6 +54,20 @@ LIMITE_GLOBAL = (150, 86400)                     # 150 mensagens/dia no app todo
 LIMITE_VALIDACAO = (10, 600)                     # tentativas de validação por IP (protege o token)
 SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
 
+
+def _ler_tokens_lideres(texto: str) -> dict[str, str]:
+    """'Programação=senha1;Projetos=senha2' -> {"senha1": "Programação", "senha2": "Projetos"}."""
+    tokens = {}
+    for par in texto.split(";"):
+        setor, _, senha = par.partition("=")
+        setor = F.setor_valido(setor)
+        if setor and senha.strip():
+            tokens[senha.strip()] = setor
+    return tokens
+
+
+TOKENS_LIDERES = _ler_tokens_lideres(os.environ.get("TOKENS_LIDERES", ""))
+
 app = Flask(__name__, static_folder="static")
 app.config["MAX_CONTENT_LENGTH"] = D.TAMANHO_MAXIMO + 512 * 1024     # uploads de manuais até 10 MB
 _acessos: dict[str, deque] = defaultdict(deque)
@@ -79,8 +94,27 @@ def _json() -> dict:
     return dados if isinstance(dados, dict) else {}
 
 
-def _token_ok(token) -> bool:
-    return bool(SUPERVISOR_TOKEN) and hmac.compare_digest(str(token or ""), SUPERVISOR_TOKEN)
+def _perfil(token) -> tuple[str, str | None] | None:
+    """Quem é o dono do token: ("admin", None), ("lider", setor) ou None (token inválido)."""
+    token = str(token or "")
+    if not token:
+        return None
+    if SUPERVISOR_TOKEN and hmac.compare_digest(token, SUPERVISOR_TOKEN):
+        return ("admin", None)
+    for senha, setor in TOKENS_LIDERES.items():
+        if hmac.compare_digest(token, senha):
+            return ("lider", setor)
+    return None
+
+
+def _curadoria_ativa() -> bool:
+    return bool(SUPERVISOR_TOKEN or TOKENS_LIDERES)
+
+
+def _pode_mexer(perfil, tipo: str, id_registro: str) -> bool:
+    if perfil[0] == "admin":
+        return True
+    return H.setor_do_item(tipo, id_registro) == perfil[1]
 
 
 @app.get("/")
@@ -90,7 +124,8 @@ def pagina():
 
 @app.get("/saude")
 def saude():
-    return jsonify(ok=True, llm=llm.nome_modelo(), setores=F.SETORES, curadoria=bool(SUPERVISOR_TOKEN))
+    return jsonify(ok=True, llm=llm.nome_modelo(), nome=F.CONFIG.get("nome_da_central", "Central de Conhecimento"),
+                   setores=F.SETORES, exemplos=F.EXEMPLOS, curadoria=bool(SUPERVISOR_TOKEN or TOKENS_LIDERES))
 
 
 @app.post("/api/chat")
@@ -191,29 +226,33 @@ def novo_documento():
 
 @app.post("/api/pendentes")
 def pendentes():
-    if not SUPERVISOR_TOKEN:
-        return jsonify(erro="Curadoria desativada: defina SUPERVISOR_TOKEN no servidor."), 403
+    if not _curadoria_ativa():
+        return jsonify(erro="Curadoria desativada: defina TOKENS_LIDERES ou SUPERVISOR_TOKEN no servidor."), 403
     if _excedeu(f"val:{_ip()}", LIMITE_VALIDACAO):
         return jsonify(erro="Muitas tentativas. Aguarde alguns minutos."), 429
-    if not _token_ok(_json().get("token")):
+    perfil = _perfil(_json().get("token"))
+    if not perfil:
         return jsonify(erro="Token de validação inválido."), 403
-    return jsonify(itens=H.pendentes())
+    return jsonify(itens=H.pendentes(setor=perfil[1]), perfil=perfil[0], setor=perfil[1] or "todos")
 
 
 @app.post("/api/validar")
 def validar():
-    if not SUPERVISOR_TOKEN:
-        return jsonify(erro="Curadoria desativada: defina SUPERVISOR_TOKEN no servidor."), 403
+    if not _curadoria_ativa():
+        return jsonify(erro="Curadoria desativada: defina TOKENS_LIDERES ou SUPERVISOR_TOKEN no servidor."), 403
     if _excedeu(f"val:{_ip()}", LIMITE_VALIDACAO):
         return jsonify(erro="Muitas tentativas. Aguarde alguns minutos."), 429
     dados = _json()
-    if not _token_ok(dados.get("token")):
+    perfil = _perfil(dados.get("token"))
+    if not perfil:
         return jsonify(erro="Token de validação inválido."), 403
     supervisor = str(dados.get("supervisor", "")).strip()[:80]
     if not supervisor:
         return jsonify(erro="Informe o nome de quem está validando."), 400
     tipo = str(dados.get("tipo") or "atendimento")
     id_registro = str(dados.get("id_registro", ""))
+    if H.setor_do_item(tipo, id_registro) and not _pode_mexer(perfil, tipo, id_registro):
+        return jsonify(erro="Este item é de outro setor: só o líder daquele setor pode validar."), 403
     if not H.validar_item(tipo, id_registro, supervisor, dados.get("resposta_corrigida")):
         return jsonify(erro="Registro não encontrado."), 404
     agente.atualizar_base_validada()                 # vira fonte do RAG na hora, para todos os PCs
@@ -224,12 +263,33 @@ def validar():
 @app.post("/api/revogar")
 def revogar():
     dados = _json()
-    if not _token_ok(dados.get("token")):
+    perfil = _perfil(dados.get("token"))
+    if not perfil:
         return jsonify(erro="Token de validação inválido."), 403
-    if not H.revogar_item(str(dados.get("tipo") or "atendimento"), str(dados.get("id_registro", ""))):
+    tipo, id_registro = str(dados.get("tipo") or "atendimento"), str(dados.get("id_registro", ""))
+    if H.setor_do_item(tipo, id_registro) and not _pode_mexer(perfil, tipo, id_registro):
+        return jsonify(erro="Este item é de outro setor: só o líder daquele setor pode revogar."), 403
+    if not H.revogar_item(tipo, id_registro):
         return jsonify(erro="Registro não encontrado."), 404
     agente.atualizar_base_validada()
     return jsonify(ok=True)
+
+
+@app.post("/api/metricas")
+def metricas():
+    """Painel do piloto. Líder vê o próprio setor; administrador vê todos (ou filtra por setor)."""
+    if _excedeu(f"val:{_ip()}", LIMITE_VALIDACAO):
+        return jsonify(erro="Muitas tentativas. Aguarde alguns minutos."), 429
+    dados = _json()
+    perfil = _perfil(dados.get("token"))
+    if not perfil:
+        return jsonify(erro="Token de validação inválido."), 403
+    try:
+        dias = min(365, max(1, int(dados.get("dias") or 30)))
+    except (TypeError, ValueError):
+        dias = 30
+    setor = perfil[1] or F.setor_valido(dados.get("setor"))
+    return jsonify(H.metricas(dias=dias, setor=setor))
 
 
 @app.get("/api/historico")

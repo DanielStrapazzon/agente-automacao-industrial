@@ -71,4 +71,19 @@ button:disabled { opacity: .55; cursor: wait; }
 .pendencia .acoes button { padding: 5px 12px; font-size: .85rem; }
 .pendencia .acoes .validar { background: var(--ok); color: #fff; border-color: var(--ok); }
 
+.subtitulo { font-size: 1.05rem; margin: 18px 0 10px; }
+.painel-metricas { background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; padding: 16px; max-width: 900px; }
+.painel-metricas h2 { margin: 0 0 12px; font-size: 1.05rem; }
+.painel-metricas h3 { margin: 14px 0 6px; font-size: .9rem; color: var(--suave); font-weight: 600; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.kpi { background: var(--fundo); border-radius: 8px; padding: 10px 12px; }
+.kpi .valor { font-size: 1.4rem; font-weight: 600; }
+.kpi .rotulo { font-size: .75rem; color: var(--suave); }
+.barras { display: flex; align-items: flex-end; gap: 3px; height: 90px; border-bottom: 1px solid var(--borda); }
+.barra { flex: 1; background: var(--destaque); border-radius: 3px 3px 0 0; min-height: 2px; position: relative; }
+.eixo { display: flex; gap: 3px; font-size: .65rem; color: var(--suave); }
+.eixo span { flex: 1; text-align: center; overflow: hidden; }
+.lista-sem-fonte li { font-size: .85rem; margin: 3px 0; }
+.lista-sem-fonte .meta { color: var(--suave); font-size: .75rem; }
+
 @media (max-width: 640px) { .msg { max-width: 95%; } header { padding: 8px 10px; } }

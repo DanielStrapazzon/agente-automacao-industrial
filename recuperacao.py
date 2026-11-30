@@ -30,7 +30,7 @@ BASE = Path(__file__).parent
 STOPWORDS_PT = """a o as os um uma uns umas de do da dos das no na nos nas em por para com sem sobre
 e ou que se qual quais quanto quanta quantos quantas como onde quando é são foi ser ter tem há mais menos
 muito pouco me te lhe isso isto esse essa este esta ao aos à às pelo pela pelos pelas meu minha seu sua
-devo fazer faço preciso pode posso eu""".split()
+devo fazer faço preciso pode posso eu quem ontem hoje amanhã agora já ainda também vai vou foi""".split()
 STOPWORDS_PT = sorted({F.norm(w) for w in STOPWORDS_PT})
 _CODIGO = re.compile(r"\b(?:(?:CH|AT|DOC)-\d{4}-\d{4,6}|\d{3})\b", re.I)
 
@@ -73,6 +73,8 @@ def trechos_dos_arquivos() -> list[dict]:
     trechos = []
     for arquivo in sorted((BASE / "conhecimento").glob("*.md")):
         meta, corpo = _cabecalho(arquivo.read_text(encoding="utf-8"))
+        if not F.setor_ativo(meta.get("setor", F.SETOR_GERAL)):        # setor ainda não ativado na central
+            continue
         trechos += trechos_de_texto(corpo, arquivo.name, meta.get("titulo", arquivo.stem),
                                     meta.get("setor", F.SETOR_GERAL), meta.get("nivel_acesso", "interno_geral"))
     return trechos
@@ -115,14 +117,17 @@ class Recuperador:
         with self._trava:
             self.trechos, self.palavras, self.caracteres, self.m1, self.m2 = trechos, palavras, caracteres, m1, m2
 
-    def buscar(self, pergunta: str, setor: str | None = None, k: int = 5, limiar: float = 0.08) -> list[dict]:
+    def buscar(self, pergunta: str, setor: str | None = None, k: int = 5, limiar: float = 0.10) -> list[dict]:
         """Até k trechos permitidos para o setor, do mais para o menos parecido."""
         if not pergunta.strip():
             return []
         with self._trava:
             trechos, palavras, caracteres, m1, m2 = self.trechos, self.palavras, self.caracteres, self.m1, self.m2
-        notas = (0.65 * cosine_similarity(palavras.transform([pergunta]), m1)[0]
-                 + 0.35 * cosine_similarity(caracteres.transform([pergunta]), m2)[0])
+        nota_palavras = cosine_similarity(palavras.transform([pergunta]), m1)[0]
+        notas = 0.65 * nota_palavras + 0.35 * cosine_similarity(caracteres.transform([pergunta]), m2)[0]
+        # a semelhança de caracteres sozinha gera falsos positivos ("jogo" ~ "projeto"):
+        # exige pelo menos uma PALAVRA em comum (ou um código exato, abaixo)
+        notas[nota_palavras < 0.02] = 0.0
         codigos = {F.norm(c) for c in _CODIGO.findall(pergunta)}
         if codigos:
             for i, t in enumerate(trechos):

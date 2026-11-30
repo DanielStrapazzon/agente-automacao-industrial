@@ -15,11 +15,7 @@
   </div>
   <div class="identificacao">
     <label>Setor
-      <select id="setor">
-        <option>Programação</option><option>Projetos</option><option>Financeiro</option><option>RH</option>
-        <option>Comercial</option><option>Administrativo / Compras</option><option>TI / Suporte</option>
-        <option>Marketing</option>
-      </select>
+      <select id="setor"></select>
     </label>
     <label>Seu nome
       <input id="usuario" maxlength="80" placeholder="ex.: ana.souza">
@@ -36,13 +32,7 @@
 <!-- ============================== CHAT -->
 <section id="painel-chat" class="painel ativo">
   <main id="mensagens" aria-live="polite"></main>
-  <div class="exemplos" id="exemplos">
-    <button>Como peço reembolso do estacionamento da viagem?</button>
-    <button>A NF-e voltou com rejeição 539, o que eu faço?</button>
-    <button>O software de programação diz que não tem licença no notebook</button>
-    <button>Como dividir minhas férias em três períodos?</button>
-    <button>Qual setor tem mais chamados no histórico?</button>
-  </div>
+  <div class="exemplos" id="exemplos"></div>
   <div class="barra-nova"><button id="nova" type="button">🧹 Nova conversa</button></div>
   <form id="form-chat">
     <input id="entrada" autocomplete="off" maxlength="1000" placeholder="Descreva a sua dúvida ou o problema…" required>
@@ -88,15 +78,17 @@
 <!-- ============================== CURADORIA -->
 <section id="painel-curadoria" class="painel">
   <form id="form-supervisor" class="cartao estreito">
-    <h2>Curadoria (líderes de setor)</h2>
-    <p class="dica">Valide respostas do chat, problemas registrados e documentos. Só o que for validado vira fonte do assistente.</p>
+    <h2>Curadoria e métricas (líderes de setor)</h2>
+    <p class="dica">Valide respostas do chat, problemas registrados e documentos: só o que for validado vira fonte do assistente. Veja também como o piloto está sendo usado.</p>
     <div class="linha">
       <label>Seu nome <input id="supervisor" maxlength="80" required placeholder="joao.lider"></label>
       <label>Token <input id="token" type="password" required autocomplete="off"></label>
     </div>
-    <button type="submit">Carregar pendências</button>
+    <button type="submit">Entrar</button>
     <div class="status" role="status"></div>
   </form>
+  <div id="metricas"></div>
+  <h2 class="subtitulo" id="titulo-pendencias" hidden>Pendências de validação</h2>
   <div id="pendencias"></div>
 </section>
 

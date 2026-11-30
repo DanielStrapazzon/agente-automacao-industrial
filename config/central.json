@@ -1,0 +1,20 @@
+{
+  "_leia_me": "Para ativar um setor, mova o nome dele de 'setores_disponiveis' para 'setores_ativos' e reinicie o servidor. Os documentos (conhecimento/*.md) e chamados desse setor passam a valer na hora.",
+  "nome_da_central": "Central de Conhecimento",
+  "setores_ativos": ["Programação", "Projetos"],
+  "setores_disponiveis": ["Financeiro", "RH", "Comercial", "Administrativo / Compras", "TI / Suporte", "Marketing"],
+  "exemplos": {
+    "Programação": [
+      "O software de programação diz que não tem licença no notebook",
+      "Como devo nomear as branches no Git?",
+      "Deu conflito de merge no projeto da IHM, o que faço?",
+      "O que levar e conferir antes de ir para um comissionamento?"
+    ],
+    "Projetos": [
+      "O cliente pediu uma tela nova fora do escopo durante o SAT",
+      "Quais são as etapas de um projeto até a entrega?",
+      "Como apontar as horas de viagem no projeto?",
+      "Quais setores têm mais chamados no histórico?"
+    ]
+  }
+}

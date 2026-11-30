@@ -8,3 +8,4 @@ scikit-learn==1.9.1       # TF-IDF da busca (RAG)
 numpy==2.5.3
 pandas==3.0.5
 pypdf==6.17.0             # leitura de PDFs enviados pela aba Alimentar
+tzdata==2026.6          # fusos horários no Windows (métricas por hora local)

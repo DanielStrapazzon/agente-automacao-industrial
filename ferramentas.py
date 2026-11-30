@@ -1,7 +1,7 @@
 """
 Dados e consultas DETERMINÍSTICAS (não usam a LLM).
 
-  - SETORES                      -> setores da empresa (permissões e filtros)
+  - SETORES                      -> setores ATIVOS da central (config/central.json)
   - CHAMADOS                     -> histórico de chamados resolvidos: CSV inicial + os validados vindos da rede
   - estatisticas(coluna, grupo)  -> números exatos do histórico de chamados (pandas)
   - fatos_dos_chamados()         -> frases com números reais, para a base do RAG
@@ -16,11 +16,23 @@ from pathlib import Path
 import pandas as pd
 
 BASE = Path(__file__).parent
-SETORES = ["Programação", "Projetos", "Financeiro", "RH", "Comercial",
-           "Administrativo / Compras", "TI / Suporte", "Marketing"]
+
+# Setores ATIVOS vêm de config/central.json: para escalar a central, basta ativar um setor lá.
+# Documentos e chamados de setores ainda não ativos ficam guardados, mas não aparecem nem são buscados.
+CONFIG = json.loads((BASE / "config" / "central.json").read_text(encoding="utf-8"))
+SETORES = list(CONFIG["setores_ativos"])
+SETORES_TODOS = SETORES + [s for s in CONFIG.get("setores_disponiveis", []) if s not in SETORES]
 SETOR_GERAL = "Geral"                                   # documentos para todos os setores
+EXEMPLOS = {s: e for s, e in CONFIG.get("exemplos", {}).items() if s in SETORES}
+
+
+def setor_ativo(setor) -> bool:
+    """O conteúdo deste setor deve ser buscado? ('Geral' vale sempre.)"""
+    return setor == SETOR_GERAL or setor in SETORES
+
 
 CHAMADOS_CSV = pd.read_csv(BASE / "dados" / "chamados.csv", sep=";")
+CHAMADOS_CSV = CHAMADOS_CSV[CHAMADOS_CSV["setor"].map(setor_ativo)].reset_index(drop=True)
 COLUNAS_CHAMADO = list(CHAMADOS_CSV.columns)            # id_registro, data, setor, categoria, assunto, problema, causa, solucao, tempo_resolucao_min
 CHAMADOS = CHAMADOS_CSV.copy()
 
@@ -36,7 +48,7 @@ def norm(texto) -> str:
 
 
 def setor_valido(setor) -> str | None:
-    """Nome oficial do setor (aceita sem acento, minúsculas e 'TI' / 'Compras' abreviados)."""
+    """Nome oficial de um setor ATIVO (aceita sem acento, minúsculas e 'TI' / 'Compras' abreviados)."""
     alvo = norm(setor or "")
     if not alvo:
         return None
