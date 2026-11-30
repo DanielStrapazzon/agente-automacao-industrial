@@ -91,12 +91,18 @@ O servidor lê as issues dos repositórios da equipe **todos os dias** e coloca 
 - toda resposta que usa uma issue mostra a fonte **clicável**, que abre a issue no GitHub;
 - perguntas de números também funcionam: "quantas issues abertas temos?", "quantos bugs por repositório?".
 
+Pode ser **qualquer repositório** (não precisa ser o da central), público ou privado, e quantos quiser. Há dois tipos:
+- **`conhecimento`**: as issues são artigos, conceitos e procedimentos escritos pela equipe (como um quadro "Conceitos" no GitHub Projects). Aberta ou fechada não importa: tudo é conteúdo. Issues longas com seções `##` viram vários trechos, e o HTML colado é limpo;
+- **`tarefas`**: as issues são bugs, erros e tarefas. Fechada = resolvida (a solução vem dos comentários); aberta = em andamento.
+
 **Configurar:**
-1. Em `config/central.json`, na seção `github`, liste os repositórios e o setor de cada um:
+1. Em `config/central.json`, na seção `github`, liste os repositórios, o setor e o tipo de cada um:
    ```json
    "repositorios": [
-     {"repo": "empresa/projeto-ihm-cliente-x", "setor": "Programação", "nivel_acesso": "interno_geral",
-      "estado": "all", "labels": [], "labels_ignoradas": ["confidencial"]}
+     {"repo": "DanielStrapazzon/AutomacaoIndustrial", "setor": "Programação", "tipo": "conhecimento",
+      "nivel_acesso": "interno_geral", "estado": "all", "labels": [], "labels_ignoradas": ["confidencial"]},
+     {"repo": "empresa/projeto-ihm-cliente-x", "setor": "Programação", "tipo": "tarefas",
+      "nivel_acesso": "interno_geral", "estado": "all", "labels": [], "labels_ignoradas": ["confidencial"]}
    ]
    ```
    - `estado`: `all` (todas), `open` (só abertas) ou `closed` (só fechadas);
@@ -140,7 +146,7 @@ Sugestão para avaliar o piloto depois de 2 a 4 semanas: pessoas usando, % de �
 ├── dados/chamados.csv     histórico inicial de chamados resolvidos (EXEMPLOS)
 ├── prompts/               instruções da LLM (interpretar.md e responder.md)
 ├── static/                página web (chat, alimentar, curadoria)
-├── tests/                 70 testes automáticos (não usam a API)
+├── tests/                 72 testes automáticos (não usam a API)
 └── render.yaml            configuração de deploy no Render
 ```
 
@@ -201,7 +207,7 @@ A cada `git push` na branch `main`, o Render publica a nova versão sozinho.
 ### 4. Testar
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q          # 70 testes, sem gastar API
+python -m pytest -q          # 72 testes, sem gastar API
 ```
 
 ## Substituindo os exemplos pelo conteúdo real da empresa

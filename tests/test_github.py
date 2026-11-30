@@ -7,7 +7,7 @@ import ferramentas as F
 import github_issues as G
 import historico as H
 
-REPO = "DanielStrapazzon/agente-automacao-industrial"          # o repositório de config/central.json
+REPO = "empresa/repo-de-tarefas-teste"                        # repositório SIMULADO do tipo "tarefas"
 
 
 def _issue(numero, titulo, estado="open", labels=(), comentarios=0, corpo="", pr=False):
@@ -41,6 +41,15 @@ class GitHubFalso:
         return (self.issues if "page=1" in url else []), {}
 
 
+CFG = {"repo": REPO, "setor": "Programação", "tipo": "tarefas", "nivel_acesso": "interno_geral", "estado": "all",
+       "labels": [], "labels_ignoradas": ["confidencial"]}
+
+
+@pytest.fixture(autouse=True)
+def so_o_repo_de_teste(monkeypatch):
+    monkeypatch.setattr(G, "repositorios", lambda: [dict(CFG)])
+
+
 @pytest.fixture
 def github(monkeypatch):
     falso = GitHubFalso()
@@ -60,8 +69,9 @@ def test_sincroniza_issues_ignora_pr_e_confidencial(github):
 def test_issue_entra_na_busca_com_link(github):
     G.sincronizar(agente.atualizar_base_validada)
     achados = agente.RECUPERADOR.buscar("erro timeout receita Kalimbra IHM", "Projetos")
-    issue = next(t for t in achados if "#101" in t["fonte"])
-    assert issue["url"].endswith("/issues/101") and "fechada" in issue["texto"] and "3 s" in issue["texto"]
+    da_101 = [t for t in achados if "#101" in t["fonte"]]
+    assert da_101 and all(t["url"].endswith("/issues/101") and "fechada" in t["texto"] for t in da_101)
+    assert any("3 s" in t["texto"] for t in agente.RECUPERADOR.buscar("como resolveram o timeout da receita Kalimbra", "Projetos"))
     aberta = next(t for t in agente.RECUPERADOR.buscar("tela de alarmes Kalimbra travando", "Projetos") if "#102" in t["fonte"])
     assert "ABERTA" in aberta["texto"] and "leo" in aberta["texto"]
 
@@ -106,8 +116,28 @@ def test_rotas_github(github, falsa):
     r = c.post("/api/github/sincronizar", json={"token": "token-teste"}).get_json()
     assert r["resultados"][0]["repo"] == REPO
     st = c.post("/api/github/status", json={"token": "lider-proj"}).get_json()                  # líder pode ver
-    assert st["repositorios"][0]["repo"] == REPO and st["repositorios"][0]["abertas"] >= 1
+    repo = next(r for r in st["repositorios"] if r["repo"] == REPO)
+    assert repo["abertas"] >= 1
 
 
-def test_limpeza_do_markdown():
+def test_limpeza_do_markdown_e_html_colado():
     assert G._limpar("<!-- modelo -->Texto ![a](b.png)\n\n\n\nfim", 100) == "Texto [imagem]\n\nfim"
+    limpo = G._limpar("<html><body><h2>Problema</h2><p>Fone &amp; PC</p><ul><li>passo 1</li></ul></body></html>", 500)
+    assert "<" not in limpo and "## Problema" in limpo and "Fone & PC" in limpo and "- passo 1" in limpo
+    assert "dica" not in G._limpar("<p>&lt;!-- dica do modelo --&gt;Texto real</p>", 200)
+
+
+def test_repositorio_de_conhecimento_nao_trata_aberta_como_em_andamento():
+    issue = {"repo": "a/b", "numero": 7, "titulo": "Pentest", "estado": "open", "tipo": "conhecimento",
+             "corpo": "## O que é\n\nTeste de intrusão para validar a segurança.\n\n## Etapas\n\nReconhecimento, varredura e relatório final.",
+             "labels": [], "autor": "dani", "responsaveis": [], "criada_em": "2026-11-01", "fechada_em": "",
+             "comentarios": [], "setor": "Programação", "nivel_acesso": "interno_geral", "url": "https://github.com/a/b/issues/7"}
+    trechos = G.trechos_da_issue(issue)
+    assert len(trechos) == 2 and all("Artigo da base de conhecimento" in t["texto"] and "ABERTA" not in t["texto"] for t in trechos)
+    assert all("Pentest" in t["texto"] for t in trechos) and trechos[1]["texto"].endswith("relatório final.")
+
+
+
+def test_config_real_aponta_para_repositorio_de_conhecimento():
+    reais = G.CONFIG["repositorios"]
+    assert any(r["repo"] == "DanielStrapazzon/AutomacaoIndustrial" and r["tipo"] == "conhecimento" for r in reais)

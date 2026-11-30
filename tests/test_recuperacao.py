@@ -28,7 +28,8 @@ def test_busca_traz_trecho_certo(pergunta, esperado):
 @pytest.mark.parametrize("pergunta", ["quem ganhou o jogo de futebol ontem", "qual a previsão do tempo amanhã",
                                       "me indica um filme de comédia"])
 def test_assunto_fora_da_empresa_nao_traz_nada(pergunta):
-    assert RECUPERADOR.buscar(pergunta, "Projetos") == []
+    achados = RECUPERADOR.buscar(pergunta, "Projetos")
+    assert achados == [], [(t["similaridade"], t["fonte"], t["texto"][:80]) for t in achados]
 
 
 def test_setor_inativo_nao_entra_na_busca():

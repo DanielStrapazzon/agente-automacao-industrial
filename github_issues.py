@@ -18,6 +18,7 @@ Variáveis de ambiente:
 Issues vêm de repositórios da própria equipe: entram direto na base, SEM curadoria (são registros do time).
 Use labels em "labels_ignoradas" (ex.: "confidencial") para deixar alguma issue de fora.
 """
+import html
 import json
 import logging
 import os
@@ -52,6 +53,7 @@ def repositorios() -> list[dict]:
         setor = F.setor_valido(r.get("setor"))
         if r.get("repo") and setor and re.fullmatch(r"[\w.-]+/[\w.-]+", r["repo"]):
             saida.append({"repo": r["repo"], "setor": setor, "nivel_acesso": r.get("nivel_acesso", "interno_geral"),
+                          "tipo": "conhecimento" if r.get("tipo") == "conhecimento" else "tarefas",
                           "estado": r.get("estado", "all"), "labels": r.get("labels", []) or [],
                           "labels_ignoradas": [x.casefold() for x in r.get("labels_ignoradas", []) or []]})
         elif r.get("repo"):
@@ -82,12 +84,20 @@ def _get(url: str) -> tuple[object, dict]:
 
 
 def _limpar(texto: str | None, limite: int) -> str:
-    """Tira imagens, comentários HTML e excesso de espaços do Markdown das issues."""
+    """Tira imagens, HTML colado, comentários HTML e excesso de espaços do Markdown das issues."""
     texto = texto or ""
     texto = re.sub(r"<!--.*?-->", " ", texto, flags=re.S)
     texto = re.sub(r"!\[[^\]]*\]\([^)]*\)", "[imagem]", texto)
     texto = re.sub(r"<img[^>]*>", "[imagem]", texto, flags=re.I)
+    texto = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", texto, flags=re.S | re.I)
+    texto = re.sub(r"<h[1-6][^>]*>", "\n\n## ", texto, flags=re.I)                    # títulos HTML viram seções
+    texto = re.sub(r"<(br|/p|/div|/li|/h[1-6]|/tr|hr)[^>]*>", "\n", texto, flags=re.I)
+    texto = re.sub(r"<li[^>]*>", "\n- ", texto, flags=re.I)
+    texto = re.sub(r"</?[a-zA-Z][^>]*>", " ", texto)                                   # demais tags
+    texto = html.unescape(texto)
+    texto = re.sub(r"<!--.*?-->", " ", texto, flags=re.S)                             # comentários que vinham "escapados"
     texto = re.sub(r"[ \t]+", " ", texto)
+    texto = re.sub(r" *\n *", "\n", texto)
     texto = re.sub(r"\n{3,}", "\n\n", texto).strip()
     return texto[:limite] + ("…" if len(texto) > limite else "")
 
@@ -124,7 +134,8 @@ def sincronizar_repo(cfg: dict) -> dict:
                 continue
             issue = {
                 "repo": repo, "numero": int(item["number"]), "titulo": _limpar(item.get("title"), 300),
-                "corpo": _limpar(item.get("body"), 3000), "estado": item.get("state", "open"),
+                "corpo": _limpar(item.get("body"), 12000 if cfg["tipo"] == "conhecimento" else 4000),
+                "estado": item.get("state", "open"), "tipo": cfg["tipo"],
                 "labels": labels, "autor": (item.get("user") or {}).get("login", "?"),
                 "responsaveis": [a.get("login", "") for a in item.get("assignees") or []],
                 "criada_em": (item.get("created_at") or "")[:10], "atualizada_em": item.get("updated_at") or "",
@@ -186,16 +197,24 @@ def iniciar_agendador(ao_terminar=None, atraso_inicial_s: float = 15):
     return t
 
 
-def trecho_da_issue(i: dict) -> dict:
-    """Issue -> trecho do RAG (citável, com link para o GitHub)."""
-    situacao = f"fechada em {i['fechada_em']}" if i["estado"] == "closed" else "ABERTA (em andamento)"
-    partes = [f"Issue {i['repo']}#{i['numero']} ({situacao}; aberta em {i['criada_em']} por {i['autor']}"
-              + (f"; responsáveis: {', '.join(i['responsaveis'])}" if i["responsaveis"] else "")
-              + (f"; labels: {', '.join(i['labels'])}" if i["labels"] else "") + f"): {i['titulo']}."]
-    if i["corpo"]:
-        partes.append(f"Descrição: {i['corpo']}")
+def trechos_da_issue(i: dict) -> list[dict]:
+    """Issue -> trechos do RAG (citáveis, com link para o GitHub).
+    Issues longas (artigos com várias seções '##') viram vários trechos, cada um com o título da issue:
+    a busca encontra a parte certa em vez de um texto enorme."""
+    from recuperacao import trechos_de_texto
+    conhecimento = i.get("tipo") == "conhecimento"
+    if conhecimento:
+        cabeca = f"Artigo da base de conhecimento {i['repo']}#{i['numero']} (por {i['autor']}, {i['criada_em']}): {i['titulo']}."
+    else:
+        situacao = f"fechada em {i['fechada_em']}" if i["estado"] == "closed" else "ABERTA (em andamento)"
+        cabeca = (f"Issue {i['repo']}#{i['numero']} ({situacao}; aberta em {i['criada_em']} por {i['autor']}"
+                  + (f"; responsáveis: {', '.join(i['responsaveis'])}" if i["responsaveis"] else "")
+                  + (f"; labels: {', '.join(i['labels'])}" if i["labels"] else "") + f"): {i['titulo']}.")
+    fonte = f"Issue {i['repo']}#{i['numero']} - Setor {i['setor']}"
+    base = {"titulo": "Issues do GitHub", "setor": i["setor"], "nivel_acesso": i["nivel_acesso"], "url": i["url"]}
+    pedacos = trechos_de_texto(i["corpo"], fonte, base["titulo"], i["setor"], i["nivel_acesso"]) if i["corpo"] else []
+    trechos = [{**base, "texto": f"{cabeca}\n{p['texto']}", "fonte": fonte} for p in pedacos]
     if i["comentarios"]:
-        partes.append("Comentários (do mais antigo ao mais recente): "
-                      + " | ".join(f"{c['autor']} em {c['data']}: {c['texto']}" for c in i["comentarios"]))
-    return {"texto": "\n".join(partes), "fonte": f"Issue {i['repo']}#{i['numero']} - Setor {i['setor']}",
-            "titulo": "Issues do GitHub", "setor": i["setor"], "nivel_acesso": i["nivel_acesso"], "url": i["url"]}
+        trechos.append({**base, "fonte": fonte, "texto": f"{cabeca}\nComentários (do mais antigo ao mais recente): "
+                        + " | ".join(f"{c['autor']} em {c['data']}: {c['texto']}" for c in i["comentarios"])})
+    return trechos or [{**base, "texto": cabeca, "fonte": fonte}]

@@ -117,7 +117,7 @@ class Recuperador:
         with self._trava:
             self.trechos, self.palavras, self.caracteres, self.m1, self.m2 = trechos, palavras, caracteres, m1, m2
 
-    def buscar(self, pergunta: str, setor: str | None = None, k: int = 5, limiar: float = 0.10) -> list[dict]:
+    def buscar(self, pergunta: str, setor: str | None = None, k: int = 5, limiar: float = 0.11) -> list[dict]:
         """Até k trechos permitidos para o setor, do mais para o menos parecido."""
         if not pergunta.strip():
             return []

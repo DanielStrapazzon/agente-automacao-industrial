@@ -46,7 +46,7 @@ def atualizar_base_validada():
     F.usar_chamados(H.chamados(apenas_validadas=True))
     todas_issues = [i for i in H.issues() if F.setor_ativo(i["setor"])]
     F.usar_issues(todas_issues)
-    extras = H.como_trechos_rag() + [G.trecho_da_issue(i) for i in todas_issues]
+    extras = H.como_trechos_rag() + [t for i in todas_issues for t in G.trechos_da_issue(i)]
     for d in H.documentos(apenas_validados=True):
         trechos = trechos_de_texto(d["texto"], f"{d['nome_arquivo']} [{d['id_registro']}]", d["titulo"],
                                    d["setor"], d["nivel_acesso"])

@@ -28,13 +28,14 @@
     ]
   },
   "github": {
-    "_leia_me": "Repositórios cujas issues entram na base. 'setor' precisa estar ativo. 'estado': all, open ou closed. 'labels': só issues com TODAS essas labels (vazio = todas). 'labels_ignoradas': issues com essas labels ficam de fora. Repositório privado exige GITHUB_TOKEN no .env (veja o README).",
+    "_leia_me": "Repositórios cujas issues entram na base (pode ser qualquer repositório, não precisa ser o da central). 'setor' precisa estar ativo. 'tipo': 'conhecimento' (issues são artigos/procedimentos: aberta ou fechada tanto faz) ou 'tarefas' (bugs/tarefas: fechada = resolvida, aberta = em andamento). 'estado': all, open ou closed. 'labels': só issues com TODAS essas labels (vazio = todas). 'labels_ignoradas': issues com essas labels ficam de fora. Repositório privado exige GITHUB_TOKEN no .env (veja o README).",
     "sincronizar_a_cada_horas": 24,
     "max_issues_primeira_sincronizacao": 500,
     "repositorios": [
       {
-        "repo": "DanielStrapazzon/agente-automacao-industrial",
+        "repo": "DanielStrapazzon/AutomacaoIndustrial",
         "setor": "Programação",
+        "tipo": "conhecimento",
         "nivel_acesso": "interno_geral",
         "estado": "all",
         "labels": [],
