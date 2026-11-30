@@ -9,3 +9,4 @@ numpy==2.5.3
 pandas==3.0.5
 pypdf==6.17.0             # leitura de PDFs enviados pela aba Alimentar
 tzdata==2026.6          # fusos horários no Windows (métricas por hora local)
+python-docx==1.2.0       # leitura de Word (.docx) enviados pela aba Alimentar

@@ -92,7 +92,10 @@ CREATE TABLE IF NOT EXISTS documentos (
     usuario_origem TEXT NOT NULL,
     validado_por_supervisor INTEGER NOT NULL DEFAULT 0,
     validado_por TEXT,
-    validado_em TEXT
+    validado_em TEXT,
+    descricao TEXT NOT NULL DEFAULT '',
+    arquivo_salvo TEXT,                 -- nome do arquivo original guardado em ARQUIVOS (modelo para download)
+    download INTEGER NOT NULL DEFAULT 0 -- 1 = o original fica disponível para baixar
 );
 """
 
@@ -104,8 +107,16 @@ def _conectar() -> sqlite3.Connection:
     return con
 
 
+ARQUIVOS = Path(os.environ.get("ARQUIVOS_DIR", CAMINHO.parent / "arquivos"))   # originais dos documentos enviados
+
 with _conectar() as _con:
     _con.executescript(_ESQUEMA)
+    # migração: bancos criados antes da função de modelos para download não têm estas colunas
+    _colunas = {linha[1] for linha in _con.execute("PRAGMA table_info(documentos)")}
+    for _nome, _tipo in (("descricao", "TEXT NOT NULL DEFAULT ''"), ("arquivo_salvo", "TEXT"),
+                         ("download", "INTEGER NOT NULL DEFAULT 0")):
+        if _nome not in _colunas:
+            _con.execute(f"ALTER TABLE documentos ADD COLUMN {_nome} {_tipo}")
 
 
 def _agora() -> str:
@@ -269,14 +280,34 @@ def registrar_chamado(setor: str, categoria: str, assunto: str, problema: str, c
 
 
 def registrar_documento(titulo: str, nome_arquivo: str, setor: str, nivel_acesso: str, texto: str,
-                        usuario_origem: str) -> str:
+                        usuario_origem: str, descricao: str = "", original: bytes | None = None) -> str:
+    """Grava o documento (pendente). Se 'original' vier, o arquivo fica guardado para download (modelos)."""
     with _trava, _conectar() as con:
         id_registro = _proximo_id(con, "documentos", "DOC", casas=4)
+        salvo = None
+        if original is not None:
+            ARQUIVOS.mkdir(parents=True, exist_ok=True)
+            salvo = f"{id_registro}{Path(nome_arquivo).suffix.lower()}"      # nome seguro: só o ID + extensão
+            (ARQUIVOS / salvo).write_bytes(original)
         con.execute("INSERT INTO documentos (id_registro, data_criacao, titulo, nome_arquivo, setor, nivel_acesso, texto,"
-                    " usuario_origem) VALUES (?,?,?,?,?,?,?,?)",
+                    " usuario_origem, descricao, arquivo_salvo, download) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (id_registro, _agora(), titulo[:200], nome_arquivo[:200], setor, nivel_acesso, texto[:300_000],
-                     usuario_origem[:80]))
+                     usuario_origem[:80], descricao[:1000], salvo, 1 if salvo else 0))
     return id_registro
+
+
+def documento(id_registro: str) -> dict | None:
+    with _conectar() as con:
+        linha = con.execute("SELECT * FROM documentos WHERE id_registro = ?", (id_registro,)).fetchone()
+    return dict(linha) if linha else None
+
+
+def caminho_original(doc: dict) -> Path | None:
+    """Arquivo original guardado (ou None se o documento não tem download)."""
+    if not doc or not doc.get("download") or not doc.get("arquivo_salvo"):
+        return None
+    caminho = ARQUIVOS / Path(doc["arquivo_salvo"]).name
+    return caminho if caminho.is_file() else None
 
 
 def validar_item(tipo: str, id_registro: str, supervisor: str, resposta_corrigida: str | None = None) -> bool:
@@ -326,7 +357,8 @@ def pendentes(limite: int = 50, setor: str | None = None) -> list[dict]:
                             f"Tempo até resolver: {c['tempo_resolucao_min']} min")}
               for c in chamados(apenas_validadas=False) if not c["validado_por_supervisor"]]
     itens += [{"tipo": "documento", "id_registro": d["id_registro"], "setor": d["setor"], "data": d["data_criacao"],
-               "usuario_origem": d["usuario_origem"], "titulo": f"{d['titulo']} ({d['nome_arquivo']}, {d['nivel_acesso']})",
+               "usuario_origem": d["usuario_origem"], "download": bool(d["download"]),
+               "titulo": f"{d['titulo']} ({d['nome_arquivo']}, {d['nivel_acesso']})",
                "conteudo": d["texto"][:1200] + ("…" if len(d["texto"]) > 1200 else "")}
               for d in documentos(apenas_validados=False) if not d["validado_por_supervisor"]]
     if setor:

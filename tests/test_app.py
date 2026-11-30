@@ -108,3 +108,69 @@ def test_tokens_tolerantes_a_espacos_aspas_e_avisam_setor_errado(caplog):
     assert "Financeiro" in caplog.text and "sem senha" in caplog.text
     assert servidor._perfil("  token-teste  ") == ("admin", None)
     assert "Líderes reconhecidos: Programação, Projetos" in servidor.resumo_curadoria()
+
+
+def _docx_modelo() -> bytes:
+    import docx
+    d = docx.Document()
+    d.add_heading("Relatório de visita técnica Zanforlin", level=1)
+    d.add_paragraph("Preencha o objetivo da visita e as atividades realizadas no cliente.")
+    tabela = d.add_table(rows=2, cols=2)
+    tabela.cell(0, 0).text, tabela.cell(0, 1).text = "Cliente:", ""
+    tabela.cell(1, 0).text, tabela.cell(1, 1).text = "Técnico:", ""
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+def test_modelo_word_para_download(cliente, falsa):
+    original = _docx_modelo()
+    r = cliente.post("/api/documentos", data={
+        "arquivo": (io.BytesIO(original), "Relatorio_Visita.docx"), "setor": "Programação", "download": "1",
+        "titulo": "Modelo de relatório de visita", "descricao": "Modelo Word para o relatório de visita técnica ao cliente."},
+        content_type="multipart/form-data").get_json()
+    assert r["download"] is True
+    id_doc = r["id_registro"]
+    # pendente: ninguém baixa pelo link público, mas o líder do setor baixa para revisar
+    assert cliente.get(f"/api/arquivos/{id_doc}").status_code == 404
+    assert cliente.post(f"/api/arquivos/{id_doc}", json={"token": LIDER_PROJ}).status_code == 403
+    revisao = cliente.post(f"/api/arquivos/{id_doc}", json={"token": LIDER_PROG})
+    assert revisao.status_code == 200 and revisao.data == original
+    pend = cliente.post("/api/pendentes", json={"token": LIDER_PROG}).get_json()["itens"]
+    assert any(p["id_registro"] == id_doc and p["download"] for p in pend)
+    cliente.post("/api/validar", json={"tipo": "documento", "id_registro": id_doc, "supervisor": "lider", "token": LIDER_PROG})
+    # validado: a busca encontra pelo texto do Word e pela descrição, e a resposta traz o link
+    assert any(id_doc in t["fonte"] for t in agente.RECUPERADOR.buscar("relatório de visita técnica Zanforlin", "Projetos"))
+    falsa.respostas = [f"Use o modelo de relatório de visita. Fontes: Relatorio_Visita.docx [{id_doc}]"]
+    resp = cliente.post("/api/chat", json={"mensagem": "tem modelo de relatório de visita técnica Zanforlin?",
+                                           "setor": "Projetos"}).get_json()
+    assert resp["downloads"] and resp["downloads"][0]["id_registro"] == id_doc
+    baixado = cliente.get(f"/api/arquivos/{id_doc}?setor=Projetos")
+    assert baixado.status_code == 200 and baixado.data == original
+    assert "Relatorio_Visita.docx" in baixado.headers["Content-Disposition"]
+
+
+def test_modelo_restrito_nao_baixa_em_outro_setor(cliente):
+    r = cliente.post("/api/documentos", data={
+        "arquivo": (io.BytesIO(_docx_modelo()), "Interno.docx"), "setor": "Projetos", "download": "1",
+        "nivel_acesso": "restrito_setor", "descricao": "Modelo interno de Projetos para relatórios de visita."},
+        content_type="multipart/form-data").get_json()
+    cliente.post("/api/validar", json={"tipo": "documento", "id_registro": r["id_registro"], "supervisor": "a", "token": TOKEN})
+    assert cliente.get(f"/api/arquivos/{r['id_registro']}?setor=Programação").status_code == 403
+    assert cliente.get(f"/api/arquivos/{r['id_registro']}?setor=Projetos").status_code == 200
+
+
+def test_planilha_exige_descricao(cliente):
+    r = cliente.post("/api/documentos", data={"arquivo": (io.BytesIO(b"PK\x03\x04..."), "horas.xlsx"), "setor": "Projetos",
+                                              "download": "1"}, content_type="multipart/form-data")
+    assert r.status_code == 400 and "Para que serve" in r.get_json()["erro"]
+    ok = cliente.post("/api/documentos", data={
+        "arquivo": (io.BytesIO(b"PK\x03\x04..."), "horas.xlsx"), "setor": "Projetos", "download": "1",
+        "descricao": "Planilha modelo para controle de horas por atividade do projeto."}, content_type="multipart/form-data")
+    assert ok.status_code == 200
+
+
+def test_doc_antigo_recebe_dica():
+    import documentos as D
+    with pytest.raises(D.DocumentoInvalido, match="docx"):
+        D.extrair_texto("antigo.doc", b"xx")

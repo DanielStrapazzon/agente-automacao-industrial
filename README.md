@@ -40,7 +40,7 @@ A LLM **não é re-treinada** (e não deveria: qualquer pessoa poderia "ensinar"
 |---|---|---|
 | Resposta do chat | automático, a cada pergunta | quando um líder valida (pode corrigir o texto) |
 | Problema resolvido | aba **Alimentar → Registrar problema resolvido** | quando um líder valida |
-| Documento (PDF, TXT, MD) | aba **Alimentar → Enviar documento** | quando um líder valida |
+| Documento ou **modelo de arquivo** (Word, PDF, Excel, PowerPoint, TXT, MD) | aba **Alimentar → Enviar documento ou modelo** | quando um líder valida |
 | Procedimento oficial | arquivo `.md` na pasta `conhecimento/` | ao reiniciar o servidor |
 
 Validou → o conteúdo passa a valer **na hora, em todos os computadores**, sem reiniciar nada. Perguntas parecidas com uma resposta validada são respondidas direto do histórico (etapa 0), sem gastar API.
@@ -55,6 +55,18 @@ Cada conteúdo tem `nivel_acesso`:
 - **Administrador** (`SUPERVISOR_TOKEN`): valida e vê as métricas de **todos** os setores.
 
 > ⚠️ O setor do colaborador é escolhido na própria página (não há login). Isso basta para organizar o conteúdo, mas **não é segurança forte**. Para conteúdo realmente sigiloso, o próximo passo é autenticar pelo login da empresa (Active Directory / Microsoft 365 / Google).
+
+## Modelos de arquivo para baixar e editar
+Modelos de relatório, de manual, de proposta, planilhas e apresentações podem ser disponibilizados para todos:
+
+1. Na aba **Alimentar → Enviar documento ou modelo**, escolha o arquivo (.docx, .xlsx, .pptx, .pdf...), dê um título e preencha **"Para que serve este arquivo"**: modelos têm pouco texto próprio, então é essa descrição que faz a busca encontrar o modelo (ex.: "modelo padrão de manual técnico de equipamento, com identificação, capítulos e histórico de revisões").
+2. Deixe marcado **"Disponibilizar o arquivo original para download e edição"**.
+3. O líder do setor, na aba **Curadoria**, clica em **📎 Baixar para revisar**, confere o arquivo e valida.
+4. A partir daí, quando alguém perguntar ("tem modelo de manual técnico?"), a resposta explica como preencher e mostra o botão **📎 Baixar modelo**, que entrega o arquivo original, pronto para editar no Word/Excel/PowerPoint.
+
+Do Word (.docx) são lidos também os títulos e as **tabelas**; de Excel e PowerPoint só entram o título e a descrição na busca. Arquivos antigos .doc/.xls/.ppt precisam ser salvos como .docx/.xlsx/.pptx antes. Modelos `restrito_setor` só podem ser baixados por quem está naquele setor.
+
+Os originais ficam em `dados/arquivos/` (não vão para o GitHub). **Inclua essa pasta no backup**, junto com `dados/historico.db`.
 
 ## Métricas do piloto
 Na aba **Curadoria**, depois de entrar com o token, aparece o painel dos últimos 30 dias:
@@ -75,14 +87,14 @@ Sugestão para avaliar o piloto depois de 2 a 4 semanas: pessoas usando, % de �
 ├── llm.py                 integração com a API do Gemini (saída estruturada JSON)
 ├── recuperacao.py         RAG: busca híbrida TF-IDF (palavras + caracteres) com filtro por setor
 ├── historico.py           banco central SQLite: atendimentos, chamados, documentos, validações
-├── documentos.py          extração de texto de PDF / TXT / MD enviados
+├── documentos.py          extração de texto de Word / PDF / TXT / MD e formatos de modelo para download
 ├── ferramentas.py         setores, histórico de chamados e estatísticas (pandas)
 ├── config/central.json    setores ATIVOS, setores disponíveis e exemplos de perguntas
 ├── conhecimento/          procedimentos por setor (EXEMPLOS: substitua pelos reais)
 ├── dados/chamados.csv     histórico inicial de chamados resolvidos (EXEMPLOS)
 ├── prompts/               instruções da LLM (interpretar.md e responder.md)
 ├── static/                página web (chat, alimentar, curadoria)
-├── tests/                 46 testes automáticos (não usam a API)
+├── tests/                 50 testes automáticos (não usam a API)
 └── render.yaml            configuração de deploy no Render
 ```
 
@@ -121,20 +133,20 @@ Escolha **um** computador ou servidor que fique ligado durante o expediente:
 5. Peça à TI um **IP fixo** para esse computador (ou um nome na rede, como `http://central:5000`).
 6. Para iniciar sozinho com o Windows: crie uma tarefa no **Agendador de Tarefas** que executa `C:\caminho\.venv\Scripts\python.exe servir.py` "Ao iniciar o computador", com a pasta do projeto em "Iniciar em".
 
-Vantagens: os documentos e o histórico ficam **dentro da empresa** (para o Gemini vão apenas os trechos usados em cada resposta) e o banco `dados/historico.db` fica salvo em disco. **Faça backup desse arquivo** (ele é o conhecimento acumulado).
+Vantagens: os documentos e o histórico ficam **dentro da empresa** (para o Gemini vão apenas os trechos usados em cada resposta) e ficam salvos em disco. **Faça backup do arquivo `dados/historico.db` e da pasta `dados/arquivos/`** (são o conhecimento acumulado e os modelos enviados).
 
 ### 3. Publicar no Render (acesso pela internet, bom para demonstração)
 1. Em https://render.com → **New → Blueprint** → conecte este repositório (o `render.yaml` já tem tudo).
 2. Preencha `GEMINI_API_KEY`, `TOKENS_LIDERES` e `SUPERVISOR_TOKEN` quando o Render pedir.
 3. Abra `https://seu-app.onrender.com/saude` para testar.
 
-> ⚠️ **No plano gratuito do Render o disco é temporário**: o histórico, os chamados e os documentos enviados pela aba Alimentar **são apagados a cada deploy ou reinício**. Para uso real na nuvem, troque o SQLite por um banco PostgreSQL gerenciado (a interface de `historico.py` foi feita para essa troca).
+> ⚠️ **No plano gratuito do Render o disco é temporário**: o histórico, os chamados, os documentos e os modelos enviados pela aba Alimentar **são apagados a cada deploy ou reinício**. Para uso real na nuvem, troque o SQLite por um banco PostgreSQL gerenciado (a interface de `historico.py` foi feita para essa troca).
 > O plano gratuito "dorme" após alguns minutos sem acesso; a primeira abertura demora cerca de 1 minuto.
 
 ### 4. Testar
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q          # 46 testes, sem gastar API
+python -m pytest -q          # 50 testes, sem gastar API
 ```
 
 ## Substituindo os exemplos pelo conteúdo real da empresa

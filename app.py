@@ -8,8 +8,11 @@ Rotas:
   POST /api/feedback          {id_registro, util: true|false}       -> voto "útil" / "não útil"
   POST /api/chamados          {setor, categoria, assunto, problema, causa, solucao, tempo_resolucao_min, usuario}
                               -> registra um problema resolvido (PENDENTE até um líder validar)
-  POST /api/documentos        multipart: arquivo (.pdf/.txt/.md), titulo, setor, nivel_acesso, usuario
-                              -> envia um manual/procedimento (PENDENTE até validar)
+  POST /api/documentos        multipart: arquivo (.pdf/.docx/.txt/.md/.xlsx/.pptx), titulo, descricao, setor,
+                              nivel_acesso, download (1 = guardar o original para baixar), usuario
+                              -> envia um procedimento ou MODELO de arquivo (PENDENTE até validar)
+  GET  /api/arquivos/<id>     ?setor=...  -> baixa o original de um modelo VALIDADO
+  POST /api/arquivos/<id>     {token}     -> líder/administrador baixa um modelo PENDENTE para revisar
   POST /api/pendentes         {token}                               -> fila de curadoria do supervisor
   POST /api/validar           {tipo, id_registro, supervisor, token, resposta_corrigida?} -> vira fonte do RAG
                               (tipo: atendimento | chamado | documento)
@@ -33,7 +36,7 @@ import time
 from collections import defaultdict, deque
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory
 
 load_dotenv()
 import llm  # noqa: E402
@@ -224,18 +227,59 @@ def novo_documento():
     if not arquivo or not arquivo.filename:
         return jsonify(erro="Escolha um arquivo PDF, TXT ou MD."), 400
     try:
-        texto = D.extrair_texto(arquivo.filename, arquivo.read())
+        conteudo = arquivo.read()
+        descricao = _campo(request.form, "descricao", 1000, obrigatorio=False)
+        texto = D.extrair_texto(arquivo.filename, conteudo, descricao)
         setor = _setor(_campo(request.form, "setor", 40))
+        guardar = str(request.form.get("download", "")).lower() in ("1", "true", "on", "sim")
         nivel = request.form.get("nivel_acesso", "interno_geral")
         nivel = nivel if nivel in ("interno_geral", "restrito_setor") else "interno_geral"
         nome = arquivo.filename.replace("\\", "/").rsplit("/", 1)[-1][:120]
         titulo = _campo(request.form, "titulo", 200, obrigatorio=False) or nome
         id_registro = H.registrar_documento(titulo, nome, setor, nivel, texto,
-                                            _campo(request.form, "usuario", 80, obrigatorio=False) or "web")
+                                            _campo(request.form, "usuario", 80, obrigatorio=False) or "web",
+                                            descricao=descricao, original=conteudo if guardar else None)
     except (D.DocumentoInvalido, ValueError) as e:
         return jsonify(erro=str(e)), 400
     app.logger.info("documento recebido %s (%s, %d caracteres)", id_registro, nome, len(texto))
-    return jsonify(ok=True, id_registro=id_registro, caracteres=len(texto), status="pendente de validação do líder do setor")
+    return jsonify(ok=True, id_registro=id_registro, caracteres=len(texto), download=guardar,
+                   status="pendente de validação do líder do setor")
+
+
+def _enviar_original(doc: dict):
+    caminho = H.caminho_original(doc)
+    if not caminho:
+        return jsonify(erro="Este documento não tem arquivo original para baixar."), 404
+    ext = caminho.suffix.lower()
+    return send_file(caminho, as_attachment=True, download_name=doc["nome_arquivo"],
+                     mimetype=D.TIPOS_MIME.get(ext, "application/octet-stream"))
+
+
+@app.get("/api/arquivos/<id_registro>")
+def baixar_modelo(id_registro):
+    """Download de um modelo já VALIDADO. Restrito ao setor? Só para quem está naquele setor."""
+    doc = H.documento(id_registro)
+    if not doc or not doc["validado_por_supervisor"]:
+        return jsonify(erro="Modelo não encontrado ou ainda não validado."), 404
+    if doc["nivel_acesso"] == "restrito_setor" and doc["setor"] != F.setor_valido(request.args.get("setor")):
+        return jsonify(erro="Este modelo é restrito a outro setor."), 403
+    return _enviar_original(doc)
+
+
+@app.post("/api/arquivos/<id_registro>")
+def revisar_modelo(id_registro):
+    """Líder (do setor do documento) ou administrador baixa um modelo PENDENTE para revisar antes de validar."""
+    if _excedeu(f"val:{_ip()}", LIMITE_VALIDACAO):
+        return jsonify(erro="Muitas tentativas. Aguarde alguns minutos."), 429
+    perfil = _perfil(_json().get("token"))
+    if not perfil:
+        return jsonify(erro="Token de validação inválido."), 403
+    doc = H.documento(id_registro)
+    if not doc:
+        return jsonify(erro="Documento não encontrado."), 404
+    if not _pode_mexer(perfil, "documento", id_registro):
+        return jsonify(erro="Este documento é de outro setor."), 403
+    return _enviar_original(doc)
 
 
 @app.post("/api/pendentes")

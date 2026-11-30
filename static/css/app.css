@@ -31,6 +31,10 @@ header p { margin: 2px 0 0; font-size: .8rem; opacity: .8; }
         border-radius: 99px; margin-bottom: 6px; font-weight: 600; }
 .fontes { font-size: .78rem; color: var(--suave); margin-top: 8px; border-top: 1px dashed var(--borda); padding-top: 6px; }
 .fontes li { margin-left: 16px; }
+.downloads { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.downloads a { display: inline-flex; gap: 6px; align-items: center; background: var(--usuario); color: var(--destaque-escuro);
+               border: 1px solid var(--destaque); border-radius: 8px; padding: 5px 10px; font-size: .85rem; text-decoration: none; font-weight: 600; }
+.downloads a:hover { background: var(--destaque); color: #fff; }
 details.etapas { font-size: .72rem; color: var(--suave); margin-top: 6px; }
 details.etapas summary { cursor: pointer; }
 .acoes { display: flex; gap: 6px; margin-top: 8px; align-items: center; font-size: .78rem; color: var(--suave); }
@@ -54,7 +58,11 @@ button:disabled { opacity: .55; cursor: wait; }
           display: flex; flex-direction: column; gap: 10px; }
 .cartao.estreito { max-width: 640px; margin-bottom: 16px; }
 .cartao h2 { margin: 0; font-size: 1.05rem; }
-.cartao label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; flex: 1; }
+.cartao label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; }
+.cartao .linha label { flex: 1; }
+.cartao { align-self: start; }
+.cartao label.opcao { flex-direction: row; align-items: center; gap: 8px; }
+.cartao label.opcao input { width: auto; }
 .cartao input, .cartao textarea, .cartao select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px;
                                                   font: inherit; font-size: .9rem; }
 .linha { display: flex; gap: 10px; flex-wrap: wrap; }

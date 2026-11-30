@@ -59,6 +59,16 @@ function mostrar(texto, classe, extra = {}) {
     f.appendChild(ul);
     div.appendChild(f);
   }
+  if (extra.downloads && extra.downloads.length) {
+    const caixaDl = el("div", "downloads");
+    extra.downloads.forEach((m) => {
+      const a = el("a", "", `📎 Baixar modelo: ${m.titulo} (${m.arquivo})`);
+      a.href = `/api/arquivos/${encodeURIComponent(m.id_registro)}?setor=${encodeURIComponent($("#setor").value)}`;
+      a.setAttribute("download", m.arquivo);
+      caixaDl.appendChild(a);
+    });
+    div.appendChild(caixaDl);
+  }
   if (extra.etapas && extra.etapas.length) {
     const d = el("details", "etapas");
     d.appendChild(el("summary", "", "🔧 etapas do agente"));
@@ -153,13 +163,15 @@ $("#form-documento").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const form = ev.target, botao = form.querySelector("button");
   const dados = new FormData(form);
+  if (!form.download.checked) dados.delete("download");
   dados.append("setor", identificacao().setor);
   dados.append("usuario", identificacao().usuario);
   botao.disabled = true;
   status(form, "Enviando e extraindo o texto…", true);
   try {
     const r = await postar("/api/documentos", dados, { tempo: 120000 });
-    status(form, `Documento ${r.id_registro} recebido: ${r.caracteres} caracteres de texto (${r.status}).`, true);
+    status(form, `Documento ${r.id_registro} recebido: ${r.caracteres} caracteres de texto` +
+      `${r.download ? ", arquivo original guardado para download" : ""} (${r.status}).`, true);
     form.reset();
   } catch (e) { status(form, e.message, false); }
   finally { botao.disabled = false; }
@@ -188,6 +200,24 @@ function cartaoPendencia(item) {
   if (item.tipo === "atendimento") { editor = el("textarea"); editor.value = item.conteudo; c.appendChild(editor); }
   else c.appendChild(el("pre", "", item.conteudo));
   const acoes = el("div", "acoes");
+  if (item.download) {                                     // modelo: o líder baixa o original para revisar
+    const revisar = el("button", "", "📎 Baixar para revisar");
+    revisar.type = "button";
+    revisar.onclick = async () => {
+      try {
+        const r = await fetch(`/api/arquivos/${encodeURIComponent(item.id_registro)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: $("#token").value }) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || "Não consegui baixar.");
+        const nome = (r.headers.get("Content-Disposition") || "").match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i);
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(await r.blob());
+        link.download = nome ? decodeURIComponent(nome[1]) : item.id_registro;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+      } catch (e) { msg.textContent = e.message; }
+    };
+    acoes.appendChild(revisar);
+  }
   const validar = el("button", "validar", item.tipo === "atendimento" ? "✔ Validar (com as correções)" : "✔ Validar");
   const msg = el("span", "", "");
   validar.onclick = async () => {

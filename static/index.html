@@ -59,17 +59,19 @@
     </form>
 
     <form id="form-documento" class="cartao">
-      <h2>Enviar documento</h2>
-      <p class="dica">Procedimentos, políticas, manuais e tutoriais em PDF (com texto selecionável), TXT ou MD, até 10 MB. Fica pendente até o líder do setor validar.</p>
-      <label>Arquivo <input name="arquivo" type="file" accept=".pdf,.txt,.md" required></label>
-      <label>Título <input name="titulo" maxlength="200" placeholder="Política de viagens 2026"></label>
+      <h2>Enviar documento ou modelo</h2>
+      <p class="dica">Procedimentos, manuais e <strong>modelos de arquivo</strong> (relatórios, manuais, planilhas, apresentações) até 10 MB. Formatos: Word (.docx), PDF, Excel (.xlsx), PowerPoint (.pptx), TXT e MD. Fica pendente até o líder do setor validar.</p>
+      <label>Arquivo <input name="arquivo" type="file" accept=".docx,.pdf,.xlsx,.pptx,.txt,.md" required></label>
+      <label>Título <input name="titulo" maxlength="200" placeholder="Modelo de relatório de comissionamento"></label>
+      <label>Para que serve este arquivo <textarea name="descricao" maxlength="1000" rows="3" placeholder="Ex.: modelo padrão de manual técnico de equipamento. Use ao documentar um equipamento novo: preencha a identificação (marca, modelo, autor, versão), os capítulos e o histórico de revisões."></textarea></label>
       <label>Nível de acesso
         <select name="nivel_acesso">
           <option value="interno_geral">Interno geral (todos os setores)</option>
           <option value="restrito_setor">Restrito ao meu setor</option>
         </select>
       </label>
-      <button type="submit">Enviar documento</button>
+      <label class="opcao"><input type="checkbox" name="download" value="1" checked> Disponibilizar o arquivo original para download e edição (modelo)</label>
+      <button type="submit">Enviar</button>
       <div class="status" role="status"></div>
     </form>
   </div>

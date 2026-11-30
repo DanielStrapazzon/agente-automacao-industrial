@@ -43,9 +43,28 @@ def atualizar_base_validada():
     F.usar_chamados(H.chamados(apenas_validadas=True))
     extras = H.como_trechos_rag()
     for d in H.documentos(apenas_validados=True):
-        extras += trechos_de_texto(d["texto"], f"{d['nome_arquivo']} [{d['id_registro']}]", d["titulo"],
+        trechos = trechos_de_texto(d["texto"], f"{d['nome_arquivo']} [{d['id_registro']}]", d["titulo"],
                                    d["setor"], d["nivel_acesso"])
+        if H.caminho_original(d):                                 # modelo com arquivo original para baixar
+            for t in trechos:
+                t["download"] = {"id_registro": d["id_registro"], "titulo": d["titulo"], "arquivo": d["nome_arquivo"]}
+        extras += trechos
     RECUPERADOR.reconstruir(extras)
+
+
+def downloads_das_fontes(fontes: list[str], setor: str) -> list[dict]:
+    """Modelos para baixar citados nas fontes (validados, com original guardado e visíveis para o setor)."""
+    saida, vistos = [], set()
+    for fonte in fontes:
+        for id_doc in re.findall(r"DOC-\d{4}-\d+", fonte):
+            d = H.documento(id_doc)
+            if id_doc in vistos or not d or not d["validado_por_supervisor"] or not H.caminho_original(d):
+                continue
+            if d["nivel_acesso"] == "restrito_setor" and d["setor"] != setor:
+                continue
+            vistos.add(id_doc)
+            saida.append({"id_registro": id_doc, "titulo": d["titulo"], "arquivo": d["nome_arquivo"]})
+    return saida
 
 
 atualizar_base_validada()
@@ -176,9 +195,10 @@ def _fontes_citadas(resposta: str, trechos: list[dict]) -> list[str]:
     return list(dict.fromkeys(citadas or [t["fonte"] for t in trechos]))
 
 
-def _resultado(resposta, etapas, id_registro=None, fontes=None, reaproveitada=False, validada=False) -> dict:
+def _resultado(resposta, etapas, id_registro=None, fontes=None, reaproveitada=False, validada=False,
+               downloads=None) -> dict:
     return {"resposta": resposta, "etapas": etapas, "id_registro": id_registro, "fontes": fontes or [],
-            "reaproveitada": reaproveitada, "validada": validada}
+            "reaproveitada": reaproveitada, "validada": validada, "downloads": downloads or []}
 
 
 # ---------------------------------------------------------------- pipeline completo
@@ -222,7 +242,8 @@ def _responder(mensagem: str, historico: list[dict], setor: str, usuario_origem:
             etapas.append(f"histórico: resposta validada reaproveitada ({achado['id_registro']}, "
                           f"similaridade {achado['similaridade']})")
             fontes = achado["fontes_citadas"] + [f"Atendimento {achado['id_registro']} (validado por {achado['validado_por']})"]
-            return _resultado(achado["resposta_agente"], etapas, achado["id_registro"], fontes, True, True)
+            return _resultado(achado["resposta_agente"], etapas, achado["id_registro"], fontes, True, True,
+                              downloads_das_fontes(achado["fontes_citadas"], setor))
 
     info = interpretar(mensagem, historico)                                   # 1
     intencao = info["intencao"]
@@ -233,7 +254,9 @@ def _responder(mensagem: str, historico: list[dict], setor: str, usuario_origem:
     trechos = RECUPERADOR.buscar(info["busca"], setor=setor)                  # 2
     etapas.append(f"RAG: {len(trechos)} trecho(s)")
     contexto = {"setor_do_usuario": setor,
-                "base_de_conhecimento": [{"fonte": t["fonte"], "trecho": t["texto"]} for t in trechos]}
+                "base_de_conhecimento": [{"fonte": t["fonte"], "trecho": t["texto"],
+                                          **({"modelo_para_download": t["download"]["titulo"]} if t.get("download") else {})}
+                                         for t in trechos]}
     c = info["consulta"]
     if intencao == "dados" and c["coluna"]:
         contexto["estatisticas"] = F.estatisticas(c["coluna"], c["agrupar_por"], c["filtro_setor"])
@@ -264,9 +287,12 @@ def _responder(mensagem: str, historico: list[dict], setor: str, usuario_origem:
     resposta = resposta.strip() or "Não consegui responder. Pode reformular a pergunta?"
 
     fontes = _fontes_citadas(resposta, trechos)
+    downloads = downloads_das_fontes(fontes, setor)
+    if downloads:
+        etapas.append(f"modelos para baixar: {len(downloads)}")
     id_registro = None
     if registrar:                                                             # 5
         nivel = "restrito_setor" if any(t.get("nivel_acesso") == "restrito_setor" for t in trechos) else "interno_geral"
         id_registro = H.salvar(setor, usuario_origem, mensagem, resposta, intencao, fontes, etapas, nivel)
         etapas.append(f"histórico: registrado {id_registro} (pendente de validação)")
-    return _resultado(resposta, etapas, id_registro, fontes)
+    return _resultado(resposta, etapas, id_registro, fontes, downloads=downloads)

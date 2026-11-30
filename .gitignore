@@ -7,3 +7,4 @@ venv/
 # histórico local (SQLite): cada ambiente tem o seu
 dados/historico.db
 dados/*.db-journal
+dados/arquivos/
