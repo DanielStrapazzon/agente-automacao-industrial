@@ -8,7 +8,7 @@ Todas as máquinas/usuários gravam aqui cada pergunta e resposta. O registro se
 Ciclo de aprendizado SEM retreinar a LLM:
   1. o agente responde e o registro fica "pendente";
   2. usuários marcam "útil" / "não útil";
-  3. um SUPERVISOR valida (pode corrigir o texto) -> a resposta vira FONTE do RAG na hora
+  3. um LÍDER DO SETOR valida (pode corrigir o texto) -> a resposta vira FONTE do RAG na hora
      e passa a ser reaproveitada quando alguém fizer uma pergunta parecida.
 
 Banco: SQLite (arquivo único, zero configuração). Em produção com várias máquinas, troque por
@@ -49,6 +49,38 @@ CREATE TABLE IF NOT EXISTS registros (
     reaproveitamentos INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_validado ON registros (validado_por_supervisor, setor);
+
+-- chamados resolvidos registrados pelos PCs da rede (mesmas colunas de dados/chamados.csv)
+CREATE TABLE IF NOT EXISTS chamados (
+    id_registro TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    setor TEXT NOT NULL,
+    categoria TEXT NOT NULL,
+    assunto TEXT NOT NULL,
+    problema TEXT NOT NULL,
+    causa TEXT NOT NULL,
+    solucao TEXT NOT NULL,
+    tempo_resolucao_min INTEGER NOT NULL DEFAULT 0,
+    usuario_origem TEXT NOT NULL,
+    validado_por_supervisor INTEGER NOT NULL DEFAULT 0,
+    validado_por TEXT,
+    validado_em TEXT
+);
+
+-- documentos (manuais, procedimentos) enviados pelos PCs da rede
+CREATE TABLE IF NOT EXISTS documentos (
+    id_registro TEXT PRIMARY KEY,
+    data_criacao TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    nome_arquivo TEXT NOT NULL,
+    setor TEXT NOT NULL,
+    nivel_acesso TEXT NOT NULL DEFAULT 'interno_geral',
+    texto TEXT NOT NULL,
+    usuario_origem TEXT NOT NULL,
+    validado_por_supervisor INTEGER NOT NULL DEFAULT 0,
+    validado_por TEXT,
+    validado_em TEXT
+);
 """
 
 
@@ -141,7 +173,7 @@ def listar(setor: str | None = None, apenas_validadas: bool = False, limite: int
 def validadas() -> list[dict]:
     with _conectar() as con:
         return [_como_dict(l) for l in con.execute(
-            "SELECT * FROM registros WHERE validado_por_supervisor = 1 AND intencao != 'previsao'").fetchall()]
+            "SELECT * FROM registros WHERE validado_por_supervisor = 1 AND intencao != 'fora_escopo'").fetchall()]
 
 
 def como_trechos_rag() -> list[dict]:
@@ -197,3 +229,91 @@ def buscar_resposta_validada(pergunta: str, setor: str | None, limiar: float = 0
             con.execute("UPDATE registros SET reaproveitamentos = reaproveitamentos + 1 WHERE id_registro = ?",
                         (achado["id_registro"],))
     return achado
+
+
+# ================================================================ ALIMENTAÇÃO PELOS PCs DA REDE
+# Tudo entra PENDENTE; só vira fonte do agente depois que um supervisor valida.
+TABELAS = {"atendimento": "registros", "chamado": "chamados", "documento": "documentos"}
+
+
+def _proximo_id(con, tabela: str, prefixo: str, inicio: int = 1, casas: int = 6) -> str:
+    ano = datetime.now(timezone.utc).year
+    ids = [r[0] for r in con.execute(f"SELECT id_registro FROM {tabela} WHERE id_registro LIKE ?", (f"{prefixo}-{ano}-%",))]
+    n = max([int(i.rsplit("-", 1)[1]) for i in ids] + [inicio - 1]) + 1
+    return f"{prefixo}-{ano}-{n:0{casas}d}"
+
+
+def registrar_chamado(setor: str, categoria: str, assunto: str, problema: str, causa: str, solucao: str,
+                      tempo_resolucao_min: int, usuario_origem: str) -> str:
+    with _trava, _conectar() as con:
+        # numeração a partir de 9001 para não colidir com os chamados importados do CSV
+        id_registro = _proximo_id(con, "chamados", "CH", inicio=9001, casas=4)
+        con.execute("INSERT INTO chamados (id_registro, data, setor, categoria, assunto, problema, causa, solucao,"
+                    " tempo_resolucao_min, usuario_origem) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (id_registro, _agora()[:10], setor, categoria[:60], assunto[:160], problema[:1000], causa[:1000],
+                     solucao[:1500], int(tempo_resolucao_min), usuario_origem[:80]))
+    return id_registro
+
+
+def registrar_documento(titulo: str, nome_arquivo: str, setor: str, nivel_acesso: str, texto: str,
+                        usuario_origem: str) -> str:
+    with _trava, _conectar() as con:
+        id_registro = _proximo_id(con, "documentos", "DOC", casas=4)
+        con.execute("INSERT INTO documentos (id_registro, data_criacao, titulo, nome_arquivo, setor, nivel_acesso, texto,"
+                    " usuario_origem) VALUES (?,?,?,?,?,?,?,?)",
+                    (id_registro, _agora(), titulo[:200], nome_arquivo[:200], setor, nivel_acesso, texto[:300_000],
+                     usuario_origem[:80]))
+    return id_registro
+
+
+def validar_item(tipo: str, id_registro: str, supervisor: str, resposta_corrigida: str | None = None) -> bool:
+    """Valida um atendimento, um chamado ou um documento."""
+    if tipo == "atendimento":
+        return validar(id_registro, supervisor, resposta_corrigida) is not None
+    tabela = TABELAS.get(tipo)
+    if not tabela:
+        return False
+    with _trava, _conectar() as con:
+        return con.execute(f"UPDATE {tabela} SET validado_por_supervisor = 1, validado_por = ?, validado_em = ?"
+                           " WHERE id_registro = ?", (supervisor[:80], _agora(), id_registro)).rowcount == 1
+
+
+def revogar_item(tipo: str, id_registro: str) -> bool:
+    if tipo == "atendimento":
+        return revogar(id_registro)
+    tabela = TABELAS.get(tipo)
+    if not tabela:
+        return False
+    with _trava, _conectar() as con:
+        return con.execute(f"UPDATE {tabela} SET validado_por_supervisor = 0, validado_por = NULL, validado_em = NULL"
+                           " WHERE id_registro = ?", (id_registro,)).rowcount == 1
+
+
+def chamados(apenas_validadas: bool = True) -> list[dict]:
+    sql = "SELECT * FROM chamados" + (" WHERE validado_por_supervisor = 1" if apenas_validadas else "")
+    with _conectar() as con:
+        return [dict(l) for l in con.execute(sql + " ORDER BY id_registro").fetchall()]
+
+
+def documentos(apenas_validados: bool = True) -> list[dict]:
+    sql = "SELECT * FROM documentos" + (" WHERE validado_por_supervisor = 1" if apenas_validados else "")
+    with _conectar() as con:
+        return [dict(l) for l in con.execute(sql + " ORDER BY id_registro").fetchall()]
+
+
+def pendentes(limite: int = 50) -> list[dict]:
+    """Fila de curadoria do supervisor: tudo que ainda não foi validado."""
+    itens = [{"tipo": "atendimento", "id_registro": r["id_registro"], "setor": r["setor"], "data": r["data_criacao"],
+              "usuario_origem": r["usuario_origem"], "titulo": r["pergunta_usuario"], "conteudo": r["resposta_agente"],
+              "votos_util": r["votos_util"], "votos_nao_util": r["votos_nao_util"]}
+             for r in listar(limite=limite) if not r["validado_por_supervisor"] and r["intencao"] != "fora_escopo"]
+    itens += [{"tipo": "chamado", "id_registro": c["id_registro"], "setor": c["setor"], "data": c["data"],
+               "usuario_origem": c["usuario_origem"], "titulo": f"{c['categoria']} · {c['assunto']}",
+               "conteudo": (f"Problema: {c['problema']}\nCausa: {c['causa']}\nSolução: {c['solucao']}\n"
+                            f"Tempo até resolver: {c['tempo_resolucao_min']} min")}
+              for c in chamados(apenas_validadas=False) if not c["validado_por_supervisor"]]
+    itens += [{"tipo": "documento", "id_registro": d["id_registro"], "setor": d["setor"], "data": d["data_criacao"],
+               "usuario_origem": d["usuario_origem"], "titulo": f"{d['titulo']} ({d['nome_arquivo']}, {d['nivel_acesso']})",
+               "conteudo": d["texto"][:1200] + ("…" if len(d["texto"]) > 1200 else "")}
+              for d in documentos(apenas_validados=False) if not d["validado_por_supervisor"]]
+    return sorted(itens, key=lambda i: i["data"], reverse=True)[:limite]

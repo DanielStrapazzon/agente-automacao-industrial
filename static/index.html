@@ -3,94 +3,103 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Assistente de Aluguéis</title>
-<style>
-  :root { --verde: #064e3b; --fundo: #f3f4f6; --usuario: #d1fae5; --agente: #ffffff; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, Arial, sans-serif; background: var(--fundo); color: #111; display: flex; flex-direction: column; height: 100vh; }
-  header { background: var(--verde); color: #fff; padding: 12px 16px; }
-  header h1 { margin: 0; font-size: 1.1rem; }
-  header p { margin: 2px 0 0; font-size: .85rem; opacity: .85; }
-  #mensagens { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-  .msg { max-width: 80%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; line-height: 1.45; }
-  .user { align-self: flex-end; background: var(--usuario); }
-  .model { align-self: flex-start; background: var(--agente); border: 1px solid #e5e7eb; }
-  .erro { align-self: center; color: #b91c1c; font-size: .9rem; }
-  .ferramentas { font-size: .75rem; color: #555; margin-top: 6px; }
-  form { display: flex; gap: 8px; padding: 12px; background: #fff; border-top: 1px solid #e5e7eb; }
-  input { flex: 1; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 1rem; }
-  button { background: var(--verde); color: #fff; border: 0; border-radius: 8px; padding: 0 18px; font-size: 1rem; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: wait; }
-</style>
+<title>Central de Conhecimento</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='10' fill='%23f59e0b'/><circle cx='12' cy='12' r='4' fill='%231e293b'/></svg>">
+<link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
 <header>
-  <h1>Assistente de Aluguéis</h1>
-  <p>Pergunte sobre os dados ou peça uma estimativa de aluguel.</p>
+  <div class="marca">
+    <h1>Central de Conhecimento</h1>
+    <p>Procedimentos internos e problemas já resolvidos, compartilhados por todos os setores e computadores da empresa.</p>
+  </div>
+  <div class="identificacao">
+    <label>Setor
+      <select id="setor">
+        <option>Programação</option><option>Projetos</option><option>Financeiro</option><option>RH</option>
+        <option>Comercial</option><option>Administrativo / Compras</option><option>TI / Suporte</option>
+        <option>Marketing</option>
+      </select>
+    </label>
+    <label>Seu nome
+      <input id="usuario" maxlength="80" placeholder="ex.: ana.souza">
+    </label>
+  </div>
 </header>
-<main id="mensagens" aria-live="polite"></main>
-<div style="text-align:center;padding:4px;background:#fff"><button id="nova" type="button" style="background:#e5e7eb;color:#111;padding:6px 14px">🧹 Nova conversa</button></div>
-<form id="form">
-  <input id="entrada" autocomplete="off" maxlength="1000" placeholder="Ex.: Qual bairro tem o aluguel médio mais alto?" required>
-  <button id="enviar">Enviar</button>
-</form>
-<script>
-  const historico = [];                       // [{papel: "user"|"model", texto}]
-  const caixa = document.getElementById("mensagens");
-  const form = document.getElementById("form");
-  const entrada = document.getElementById("entrada");
-  const botao = document.getElementById("enviar");
 
-  function mostrar(texto, classe, etapas) {
-    const div = document.createElement("div");
-    div.className = "msg " + classe;
-    div.textContent = texto;                  // textContent evita injeção de HTML (XSS)
-    if (etapas && etapas.length) {               // mostra o que o agente fez: RAG, modelo, verificação...
-      const f = document.createElement("div");
-      f.className = "ferramentas";
-      f.textContent = "🔧 " + etapas.join(" · ");
-      div.appendChild(f);
-    }
-    caixa.appendChild(div);
-    caixa.scrollTop = caixa.scrollHeight;
-  }
+<nav class="abas" role="tablist">
+  <button class="aba ativa" data-aba="chat" role="tab">💬 Chat</button>
+  <button class="aba" data-aba="alimentar" role="tab">➕ Alimentar</button>
+  <button class="aba" data-aba="curadoria" role="tab">✅ Curadoria</button>
+</nav>
 
-  const BOAS_VINDAS = "Olá! Posso responder perguntas sobre o dataset de aluguéis ou estimar o aluguel de um imóvel.";
-  mostrar(BOAS_VINDAS, "model");
-  document.getElementById("nova").addEventListener("click", () => {   // esquece a conversa anterior
-    historico.length = 0;
-    caixa.innerHTML = "";
-    mostrar(BOAS_VINDAS, "model");
-  });
+<!-- ============================== CHAT -->
+<section id="painel-chat" class="painel ativo">
+  <main id="mensagens" aria-live="polite"></main>
+  <div class="exemplos" id="exemplos">
+    <button>Como peço reembolso do estacionamento da viagem?</button>
+    <button>A NF-e voltou com rejeição 539, o que eu faço?</button>
+    <button>O software de programação diz que não tem licença no notebook</button>
+    <button>Como dividir minhas férias em três períodos?</button>
+    <button>Qual setor tem mais chamados no histórico?</button>
+  </div>
+  <div class="barra-nova"><button id="nova" type="button">🧹 Nova conversa</button></div>
+  <form id="form-chat">
+    <input id="entrada" autocomplete="off" maxlength="1000" placeholder="Descreva a sua dúvida ou o problema…" required>
+    <button id="enviar">Enviar</button>
+  </form>
+</section>
 
-  form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const texto = entrada.value.trim();
-    if (!texto) return;
-    mostrar(texto, "user");
-    entrada.value = "";
-    botao.disabled = true;
-    try {
-      const limite = new AbortController();
-      const relogio = setTimeout(() => limite.abort(), 55000);      // desiste depois de 55 s
-      const r = await fetch("/api/chat", {
-        signal: limite.signal,
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mensagem: texto, historico })
-      });
-      clearTimeout(relogio);
-      const dados = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(dados.erro || "Erro no servidor");
-      mostrar(dados.resposta, "model", dados.etapas);
-      historico.push({ papel: "user", texto }, { papel: "model", texto: dados.resposta });
-    } catch (e) {
-      mostrar("⚠️ " + (e.name === "AbortError" ? "O servidor demorou demais. Se o app estava dormindo, tente de novo." : e.message), "erro");
-    } finally {
-      botao.disabled = false;
-      entrada.focus();
-    }
-  });
-</script>
+<!-- ============================== ALIMENTAR -->
+<section id="painel-alimentar" class="painel">
+  <div class="cartoes">
+    <form id="form-chamado" class="cartao">
+      <h2>Registrar problema resolvido</h2>
+      <p class="dica">Resolveu um problema que pode acontecer com outras pessoas? Registre aqui. Depois que o líder do seu setor validar, a solução fica disponível em todos os computadores da empresa.</p>
+      <div class="linha">
+        <label>Categoria <input name="categoria" maxlength="60" required placeholder="Reembolso, VPN, Licenças…"></label>
+        <label>Tempo até resolver (min) <input name="tempo_resolucao_min" type="number" min="0" value="0"></label>
+      </div>
+      <label>Assunto <input name="assunto" maxlength="160" required placeholder="Resumo em uma linha"></label>
+      <label>Problema <textarea name="problema" maxlength="1000" required rows="2" placeholder="O que aconteceu? Qual mensagem de erro?"></textarea></label>
+      <label>Causa <textarea name="causa" maxlength="1000" required rows="2"></textarea></label>
+      <label>Solução <textarea name="solucao" maxlength="1500" required rows="3" placeholder="Passo a passo do que resolveu"></textarea></label>
+      <button type="submit">Registrar</button>
+      <div class="status" role="status"></div>
+    </form>
+
+    <form id="form-documento" class="cartao">
+      <h2>Enviar documento</h2>
+      <p class="dica">Procedimentos, políticas, manuais e tutoriais em PDF (com texto selecionável), TXT ou MD, até 10 MB. Fica pendente até o líder do setor validar.</p>
+      <label>Arquivo <input name="arquivo" type="file" accept=".pdf,.txt,.md" required></label>
+      <label>Título <input name="titulo" maxlength="200" placeholder="Política de viagens 2026"></label>
+      <label>Nível de acesso
+        <select name="nivel_acesso">
+          <option value="interno_geral">Interno geral (todos os setores)</option>
+          <option value="restrito_setor">Restrito ao meu setor</option>
+        </select>
+      </label>
+      <button type="submit">Enviar documento</button>
+      <div class="status" role="status"></div>
+    </form>
+  </div>
+</section>
+
+<!-- ============================== CURADORIA -->
+<section id="painel-curadoria" class="painel">
+  <form id="form-supervisor" class="cartao estreito">
+    <h2>Curadoria (líderes de setor)</h2>
+    <p class="dica">Valide respostas do chat, problemas registrados e documentos. Só o que for validado vira fonte do assistente.</p>
+    <div class="linha">
+      <label>Seu nome <input id="supervisor" maxlength="80" required placeholder="joao.lider"></label>
+      <label>Token <input id="token" type="password" required autocomplete="off"></label>
+    </div>
+    <button type="submit">Carregar pendências</button>
+    <div class="status" role="status"></div>
+  </form>
+  <div id="pendencias"></div>
+</section>
+
+<script src="/static/js/app.js"></script>
 </body>
 </html>

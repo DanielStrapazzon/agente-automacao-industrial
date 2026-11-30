@@ -1,11 +1,31 @@
 """
-Servidor: página de chat + rota /api/chat, que chama o nosso agente (agente.py).
+Servidor: página de chat + API do agente + histórico central e curadoria.
 
-A chave do Gemini fica SÓ aqui no servidor (variável de ambiente GEMINI_API_KEY).
+Rotas:
+  GET  /                      página de chat (static/index.html)
+  GET  /saude                 rota leve para "acordar" o app no Render
+  POST /api/chat              {mensagem, historico, setor, usuario} -> resposta, etapas, fontes, id_registro
+  POST /api/feedback          {id_registro, util: true|false}       -> voto "útil" / "não útil"
+  POST /api/chamados          {setor, categoria, assunto, problema, causa, solucao, tempo_resolucao_min, usuario}
+                              -> registra um problema resolvido (PENDENTE até um líder validar)
+  POST /api/documentos        multipart: arquivo (.pdf/.txt/.md), titulo, setor, nivel_acesso, usuario
+                              -> envia um manual/procedimento (PENDENTE até validar)
+  POST /api/pendentes         {token}                               -> fila de curadoria do supervisor
+  POST /api/validar           {tipo, id_registro, supervisor, token, resposta_corrigida?} -> vira fonte do RAG
+                              (tipo: atendimento | chamado | documento)
+  POST /api/revogar           {tipo, id_registro, token}            -> desfaz uma validação
+  GET  /api/historico         ?setor=...&validadas=1                -> últimos atendimentos
 
-Rodar localmente:  crie o .env com GEMINI_API_KEY=... e rode  python app.py  -> http://localhost:5000
-Em produção (Render):  gunicorn app:app --workers 1 --threads 4 --timeout 120
+Vários PCs na rede: rode UM servidor e abra http://IP-DO-SERVIDOR:5000 nos outros PCs (veja o README).
+
+As chaves ficam SÓ no servidor (variáveis de ambiente):
+  ANTHROPIC_API_KEY  = chave da API do Claude
+  SUPERVISOR_TOKEN   = senha dos líderes de setor para validar conteúdo (curadoria)
+
+Local:     python app.py  -> http://localhost:5000
+Render:    gunicorn app:app --workers 1 --threads 4 --timeout 120
 """
+import hmac
 import logging
 import os
 import time
@@ -14,26 +34,32 @@ from collections import defaultdict, deque
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, send_from_directory
 
-load_dotenv()                                    # lê o .env, se existir (uso local)
-_chave = os.environ.get("GEMINI_API_KEY", "")
-if not _chave or _chave.startswith("cole-aqui"):
-    raise RuntimeError("Defina a variável de ambiente GEMINI_API_KEY com a sua chave (arquivo .env ou painel da hospedagem).")
+load_dotenv()
+import llm  # noqa: E402
 
-from google.genai import errors                  # noqa: E402
-import agente                                    # noqa: E402
+if not llm.chave_configurada():
+    nome = "ANTHROPIC_API_KEY" if llm.PROVEDOR == "claude" else "GEMINI_API_KEY"
+    raise RuntimeError(f"Defina a variável de ambiente {nome} (arquivo .env ou painel da hospedagem). "
+                       f"Provedor atual: LLM_PROVIDER={llm.PROVEDOR}")
+
+import agente  # noqa: E402
+import documentos as D  # noqa: E402
+import ferramentas as F  # noqa: E402
+import historico as H  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
-MAX_CARACTERES = 1000                            # tamanho máximo de uma mensagem
-LIMITE_POR_IP = (40, 600)                        # no máx. 40 mensagens a cada 10 min por IP
-LIMITE_GLOBAL = (150, 86400)                     # no máx. 150 mensagens/dia no app todo (~300-450 chamadas: protege a cota)
+MAX_CARACTERES = 1000
+LIMITE_POR_IP = (40, 600)                        # 40 mensagens a cada 10 min por IP
+LIMITE_GLOBAL = (150, 86400)                     # 150 mensagens/dia no app todo (protege a cota da API)
+LIMITE_VALIDACAO = (10, 600)                     # tentativas de validação por IP (protege o token)
+SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
 
 app = Flask(__name__, static_folder="static")
-app.config["MAX_CONTENT_LENGTH"] = 64 * 1024     # rejeita requisições maiores que 64 KB
+app.config["MAX_CONTENT_LENGTH"] = D.TAMANHO_MAXIMO + 512 * 1024     # uploads de manuais até 10 MB
 _acessos: dict[str, deque] = defaultdict(deque)
 
 
 def _excedeu(chave: str, limite: tuple[int, int]) -> bool:
-    """Limite de melhor esforço, em memória (zera se o servidor reiniciar)."""
     maximo, janela = limite
     agora, fila = time.time(), _acessos[chave]
     while fila and agora - fila[0] > janela:
@@ -44,6 +70,20 @@ def _excedeu(chave: str, limite: tuple[int, int]) -> bool:
     return False
 
 
+def _ip() -> str:
+    xff = request.headers.get("X-Forwarded-For", "")
+    return xff.split(",")[-1].strip() if xff else (request.remote_addr or "?")
+
+
+def _json() -> dict:
+    dados = request.get_json(silent=True)
+    return dados if isinstance(dados, dict) else {}
+
+
+def _token_ok(token) -> bool:
+    return bool(SUPERVISOR_TOKEN) and hmac.compare_digest(str(token or ""), SUPERVISOR_TOKEN)
+
+
 @app.get("/")
 def pagina():
     return send_from_directory(app.static_folder, "index.html")
@@ -51,43 +91,158 @@ def pagina():
 
 @app.get("/saude")
 def saude():
-    """Rota leve para "acordar" o app antes da apresentação."""
-    return jsonify(ok=True, modelo=agente.MODELO_GEMINI)
+    return jsonify(ok=True, llm=llm.nome_modelo(), setores=F.SETORES, curadoria=bool(SUPERVISOR_TOKEN))
 
 
 @app.post("/api/chat")
 def chat():
-    xff = request.headers.get("X-Forwarded-For", "")
-    ip = xff.split(",")[-1].strip() if xff else (request.remote_addr or "?")
     if _excedeu("__global__", LIMITE_GLOBAL):
         return jsonify(erro="O app atingiu o limite diário de mensagens. Tente amanhã."), 429
-    if _excedeu(ip, LIMITE_POR_IP):
+    if _excedeu(_ip(), LIMITE_POR_IP):
         return jsonify(erro="Muitas mensagens em pouco tempo. Aguarde alguns minutos."), 429
-
-    dados = request.get_json(silent=True)
-    if not isinstance(dados, dict):
-        return jsonify(erro="Requisição inválida."), 400
+    dados = _json()
     mensagem = str(dados.get("mensagem", "")).strip()[:MAX_CARACTERES]
     if not mensagem:
         return jsonify(erro="Mensagem vazia."), 400
-    historico = dados.get("historico")
-    historico = [h for h in historico if isinstance(h, dict)] if isinstance(historico, list) else []
+    setor = str(dados.get("setor", ""))[:40]
+    usuario = str(dados.get("usuario", "")).strip()[:80] or "web"
 
     try:
-        resultado = agente.responder(mensagem, historico)
-    except errors.APIError as e:
-        app.logger.warning("Erro do Gemini: %s", e)
-        if getattr(e, "code", None) == 429:
-            return jsonify(erro="Limite gratuito do Gemini atingido. Tente de novo em instantes."), 503
-        return jsonify(erro=f"O agente está indisponível no momento (Gemini {getattr(e, 'code', '?')})."), 503
+        r = agente.responder(mensagem, dados.get("historico"), setor=setor, usuario_origem=usuario)
+    except llm.LLMIndisponivel as e:
+        app.logger.warning("Erro da LLM: %s", e)
+        if e.codigo == 429:
+            return jsonify(erro="Limite gratuito da API de IA atingido. Tente de novo em instantes."), 503
+        return jsonify(erro=f"O agente está indisponível no momento (API de IA {e.codigo or 'sem resposta'})."), 503
     except Exception as e:
         app.logger.exception("Falha inesperada no agente")
         if any(k in type(e).__name__ for k in ("Timeout", "Connect", "Proxy", "Network")):
-            return jsonify(erro="Falha de rede ao falar com o Gemini. Tente de novo em instantes."), 503
+            return jsonify(erro="Falha de rede ao falar com a API de IA. Tente de novo em instantes."), 503
         return jsonify(erro="Erro interno no agente. Veja o log do servidor."), 500
 
-    app.logger.info("pergunta=%r etapas=%s", mensagem[:80], resultado["etapas"])
-    return jsonify(resposta=resultado["resposta"], etapas=resultado["etapas"])
+    app.logger.info("setor=%s usuario=%s pergunta=%r etapas=%s", setor, usuario, mensagem[:80], r["etapas"])
+    return jsonify(r)
+
+
+@app.post("/api/feedback")
+def feedback():
+    dados = _json()
+    if _excedeu(f"fb:{_ip()}", LIMITE_POR_IP):
+        return jsonify(erro="Muitas avaliações em pouco tempo."), 429
+    ok = H.votar(str(dados.get("id_registro", "")), bool(dados.get("util")))
+    return (jsonify(ok=True), 200) if ok else (jsonify(erro="Registro não encontrado."), 404)
+
+
+def _campo(dados: dict, nome: str, maximo: int, obrigatorio: bool = True) -> str:
+    valor = str(dados.get(nome, "") or "").strip()[:maximo]
+    if obrigatorio and not valor:
+        raise ValueError(f"Preencha o campo '{nome}'.")
+    return valor
+
+
+def _setor(valor) -> str:
+    setor = F.setor_valido(valor)
+    if not setor:
+        raise ValueError(f"Setor inválido. Opções: {', '.join(F.SETORES)}.")
+    return setor
+
+
+@app.post("/api/chamados")
+def novo_chamado():
+    if _excedeu(f"oc:{_ip()}", LIMITE_POR_IP):
+        return jsonify(erro="Muitos envios em pouco tempo."), 429
+    dados = _json()
+    try:
+        setor = _setor(_campo(dados, "setor", 40))
+        try:
+            minutos = max(0, int(float(str(dados.get("tempo_resolucao_min") or 0).replace(",", "."))))
+        except ValueError:
+            raise ValueError("O tempo até resolver precisa ser um número de minutos.")
+        id_registro = H.registrar_chamado(
+            setor, _campo(dados, "categoria", 60), _campo(dados, "assunto", 160), _campo(dados, "problema", 1000),
+            _campo(dados, "causa", 1000), _campo(dados, "solucao", 1500), minutos,
+            _campo(dados, "usuario", 80, obrigatorio=False) or "web")
+    except ValueError as e:
+        return jsonify(erro=str(e)), 400
+    app.logger.info("chamado registrado %s (setor %s)", id_registro, setor)
+    return jsonify(ok=True, id_registro=id_registro, status="pendente de validação do líder do setor")
+
+
+@app.post("/api/documentos")
+def novo_documento():
+    if _excedeu(f"doc:{_ip()}", (10, 600)):
+        return jsonify(erro="Muitos envios em pouco tempo."), 429
+    arquivo = request.files.get("arquivo")
+    if not arquivo or not arquivo.filename:
+        return jsonify(erro="Escolha um arquivo PDF, TXT ou MD."), 400
+    try:
+        texto = D.extrair_texto(arquivo.filename, arquivo.read())
+        setor = _setor(_campo(request.form, "setor", 40))
+        nivel = request.form.get("nivel_acesso", "interno_geral")
+        nivel = nivel if nivel in ("interno_geral", "restrito_setor") else "interno_geral"
+        nome = arquivo.filename.replace("\\", "/").rsplit("/", 1)[-1][:120]
+        titulo = _campo(request.form, "titulo", 200, obrigatorio=False) or nome
+        id_registro = H.registrar_documento(titulo, nome, setor, nivel, texto,
+                                            _campo(request.form, "usuario", 80, obrigatorio=False) or "web")
+    except (D.DocumentoInvalido, ValueError) as e:
+        return jsonify(erro=str(e)), 400
+    app.logger.info("documento recebido %s (%s, %d caracteres)", id_registro, nome, len(texto))
+    return jsonify(ok=True, id_registro=id_registro, caracteres=len(texto), status="pendente de validação do líder do setor")
+
+
+@app.post("/api/pendentes")
+def pendentes():
+    if not SUPERVISOR_TOKEN:
+        return jsonify(erro="Curadoria desativada: defina SUPERVISOR_TOKEN no servidor."), 403
+    if _excedeu(f"val:{_ip()}", LIMITE_VALIDACAO):
+        return jsonify(erro="Muitas tentativas. Aguarde alguns minutos."), 429
+    if not _token_ok(_json().get("token")):
+        return jsonify(erro="Token de validação inválido."), 403
+    return jsonify(itens=H.pendentes())
+
+
+@app.post("/api/validar")
+def validar():
+    if not SUPERVISOR_TOKEN:
+        return jsonify(erro="Curadoria desativada: defina SUPERVISOR_TOKEN no servidor."), 403
+    if _excedeu(f"val:{_ip()}", LIMITE_VALIDACAO):
+        return jsonify(erro="Muitas tentativas. Aguarde alguns minutos."), 429
+    dados = _json()
+    if not _token_ok(dados.get("token")):
+        return jsonify(erro="Token de validação inválido."), 403
+    supervisor = str(dados.get("supervisor", "")).strip()[:80]
+    if not supervisor:
+        return jsonify(erro="Informe o nome de quem está validando."), 400
+    tipo = str(dados.get("tipo") or "atendimento")
+    id_registro = str(dados.get("id_registro", ""))
+    if not H.validar_item(tipo, id_registro, supervisor, dados.get("resposta_corrigida")):
+        return jsonify(erro="Registro não encontrado."), 404
+    agente.atualizar_base_validada()                 # vira fonte do RAG na hora, para todos os PCs
+    app.logger.info("validado %s %s por %s", tipo, id_registro, supervisor)
+    return jsonify(ok=True, tipo=tipo, id_registro=id_registro, validado_por=supervisor)
+
+
+@app.post("/api/revogar")
+def revogar():
+    dados = _json()
+    if not _token_ok(dados.get("token")):
+        return jsonify(erro="Token de validação inválido."), 403
+    if not H.revogar_item(str(dados.get("tipo") or "atendimento"), str(dados.get("id_registro", ""))):
+        return jsonify(erro="Registro não encontrado."), 404
+    agente.atualizar_base_validada()
+    return jsonify(ok=True)
+
+
+@app.get("/api/historico")
+def listar_historico():
+    setor = request.args.get("setor") or None
+    registros = H.listar(setor=setor, apenas_validadas=request.args.get("validadas") == "1", limite=30)
+    campos = ("id_registro", "setor", "data_criacao", "usuario_origem", "pergunta_usuario", "resposta_agente",
+              "fontes_citadas", "validado_por_supervisor", "validado_por", "votos_util", "votos_nao_util",
+              "reaproveitamentos")
+    visiveis = [{k: r[k] for k in campos} for r in registros
+                if r["nivel_acesso"] != "restrito_setor" or r["setor"] == setor]
+    return jsonify(registros=visiveis)
 
 
 if __name__ == "__main__":

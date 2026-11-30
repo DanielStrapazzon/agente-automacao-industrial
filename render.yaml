@@ -1,0 +1,17 @@
+# Render Blueprint: New -> Blueprint -> conecte este repositório.
+# As chaves NÃO ficam aqui: o Render pede os valores no painel (sync: false).
+services:
+  - type: web
+    name: central-de-conhecimento
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 1 --threads 4 --timeout 120
+    healthCheckPath: /saude
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: SUPERVISOR_TOKEN
+        sync: false
