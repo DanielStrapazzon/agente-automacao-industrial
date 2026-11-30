@@ -1,0 +1,29 @@
+{
+  "modelo": "Random Forest {'max_depth': None, 'min_samples_leaf': 3, 'n_estimators': 200}",
+  "acuracia_teste": 0.989,
+  "f1_teste": 0.796,
+  "precisao_teste": 0.843,
+  "recall_teste": 0.754,
+  "matriz_confusao_teste": {
+    "verdadeiro_negativo": 1935,
+    "falso_positivo": 8,
+    "falso_negativo": 14,
+    "verdadeiro_positivo": 43
+  },
+  "registros_treino": 8000,
+  "registros_teste": 2000,
+  "importancia_variaveis": {
+    "desgaste_min": 0.248,
+    "desgaste_x_torque": 0.221,
+    "dif_temp_c": 0.129,
+    "torque_nm": 0.115,
+    "potencia_w": 0.102,
+    "rotacao_rpm": 0.088,
+    "temp_ar_c": 0.044,
+    "temp_processo_c": 0.037,
+    "tipo_produto_L": 0.006,
+    "tipo_produto_M": 0.005,
+    "tipo_produto_H": 0.004
+  },
+  "sklearn_version": "1.9.1"
+}
