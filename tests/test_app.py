@@ -100,3 +100,11 @@ def test_metricas_lider_ve_so_o_proprio_setor(cliente, falsa):
     m_admin = cliente.post("/api/metricas", json={"token": TOKEN}).get_json()
     assert m_admin["setor"] == "todos" and m_admin["perguntas"] >= 1 and "por_hora" in m_admin
     assert cliente.post("/api/metricas", json={"token": "errado"}).status_code == 403
+
+
+def test_tokens_tolerantes_a_espacos_aspas_e_avisam_setor_errado(caplog):
+    tokens = servidor._ler_tokens_lideres(' "programacao= senha1 ; Projetos=senha2;Financeiro=x;Projetos="')
+    assert tokens == {"senha1": "Programação", "senha2": "Projetos"}
+    assert "Financeiro" in caplog.text and "sem senha" in caplog.text
+    assert servidor._perfil("  token-teste  ") == ("admin", None)
+    assert "Líderes reconhecidos: Programação, Projetos" in servidor.resumo_curadoria()

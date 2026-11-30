@@ -82,7 +82,7 @@ Sugestão para avaliar o piloto depois de 2 a 4 semanas: pessoas usando, % de �
 ├── dados/chamados.csv     histórico inicial de chamados resolvidos (EXEMPLOS)
 ├── prompts/               instruções da LLM (interpretar.md e responder.md)
 ├── static/                página web (chat, alimentar, curadoria)
-├── tests/                 45 testes automáticos (não usam a API)
+├── tests/                 46 testes automáticos (não usam a API)
 └── render.yaml            configuração de deploy no Render
 ```
 
@@ -134,7 +134,7 @@ Vantagens: os documentos e o histórico ficam **dentro da empresa** (para o Gemi
 ### 4. Testar
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q          # 45 testes, sem gastar API
+python -m pytest -q          # 46 testes, sem gastar API
 ```
 
 ## Substituindo os exemplos pelo conteúdo real da empresa

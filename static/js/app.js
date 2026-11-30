@@ -170,6 +170,7 @@ const NOMES = { atendimento: "Resposta do chat", chamado: "Problema resolvido", 
 
 async function carregarPendencias(form) {
   const lista = $("#pendencias");
+  $("#token").value = $("#token").value.trim();
   const r = await postar("/api/pendentes", { token: $("#token").value });
   lista.innerHTML = "";
   if (form) status(form, r.perfil === "admin" ? "Administrador: vendo todos os setores." : `Líder do setor ${r.setor}.`, true);

@@ -52,18 +52,32 @@ MAX_CARACTERES = 1000
 LIMITE_POR_IP = (40, 600)                        # 40 mensagens a cada 10 min por IP
 LIMITE_GLOBAL = (150, 86400)                     # 150 mensagens/dia no app todo (protege a cota da API)
 LIMITE_VALIDACAO = (10, 600)                     # tentativas de validação por IP (protege o token)
-SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
+SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "").strip().strip('"').strip("'").strip()
 
 
 def _ler_tokens_lideres(texto: str) -> dict[str, str]:
     """'Programação=senha1;Projetos=senha2' -> {"senha1": "Programação", "senha2": "Projetos"}."""
     tokens = {}
-    for par in texto.split(";"):
-        setor, _, senha = par.partition("=")
-        setor = F.setor_valido(setor)
-        if setor and senha.strip():
-            tokens[senha.strip()] = setor
+    for par in texto.strip().strip('"').strip("'").split(";"):
+        if not par.strip():
+            continue
+        nome, _, senha = par.partition("=")
+        setor, senha = F.setor_valido(nome), senha.strip()
+        if not senha:
+            logging.warning("TOKENS_LIDERES: o setor %r está sem senha (formato: Setor=senha;Setor=senha)", nome.strip())
+        elif not setor:
+            logging.warning("TOKENS_LIDERES: setor %r não reconhecido. Use exatamente um destes: %s. "
+                            "Se o nome tem acento, salve o .env com a codificação UTF-8.", nome.strip(), F.SETORES)
+        else:
+            tokens[senha] = setor
     return tokens
+
+
+def resumo_curadoria() -> str:
+    """Mostra ao iniciar quais senhas foram reconhecidas (sem revelar as senhas)."""
+    admin = "configurada" if SUPERVISOR_TOKEN else "NÃO configurada"
+    lideres = ", ".join(sorted(set(TOKENS_LIDERES.values()))) or "nenhum"
+    return f"Senha de administrador: {admin} | Líderes reconhecidos: {lideres}"
 
 
 TOKENS_LIDERES = _ler_tokens_lideres(os.environ.get("TOKENS_LIDERES", ""))
@@ -96,7 +110,7 @@ def _json() -> dict:
 
 def _perfil(token) -> tuple[str, str | None] | None:
     """Quem é o dono do token: ("admin", None), ("lider", setor) ou None (token inválido)."""
-    token = str(token or "")
+    token = str(token or "").strip()
     if not token:
         return None
     if SUPERVISOR_TOKEN and hmac.compare_digest(token, SUPERVISOR_TOKEN):

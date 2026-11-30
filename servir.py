@@ -12,7 +12,7 @@ import socket
 
 from waitress import serve
 
-from app import app
+from app import app, resumo_curadoria
 
 
 def _ip_local() -> str:
@@ -31,5 +31,6 @@ if __name__ == "__main__":
     print(f"\n  Central de Conhecimento no ar.\n"
           f"  Neste computador:   http://localhost:{args.porta}\n"
           f"  Nos outros PCs:     http://{_ip_local()}:{args.porta}\n"
+          f"  {resumo_curadoria()}\n"
           f"  (Ctrl+C para parar)\n")
     serve(app, host="0.0.0.0", port=args.porta, threads=8)
