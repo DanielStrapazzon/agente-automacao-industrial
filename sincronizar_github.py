@@ -1,7 +1,8 @@
 """
 Importa agora as issues do GitHub configuradas em config/central.json (seção "github").
 
-    python sincronizar_github.py
+    python sincronizar_github.py              -> só o que é novo ou mudou desde a última vez
+    python sincronizar_github.py --completo   -> reimporta TODAS as issues (use se alguma ficou de fora)
 
 O servidor (python servir.py) já faz isso sozinho ao iniciar e a cada N horas; use este script para testar
 a configuração ou para agendar fora do servidor (Agendador de Tarefas do Windows / cron).
@@ -9,6 +10,7 @@ Se der erro, ele mostra um DIAGNÓSTICO do token (sem mostrar o token).
 """
 import logging
 import os
+import sys
 
 from dotenv import load_dotenv
 
@@ -51,9 +53,17 @@ if __name__ == "__main__":
     repos = G.repositorios()
     if not repos:
         print("Nenhum repositório configurado (ou setor inativo) em config/central.json -> github -> repositorios.")
-    for r in G.sincronizar():
+    completo = "--completo" in sys.argv
+    for r in G.sincronizar(completo=completo):
         if "erro" in r:
             print(f"✗ {r['repo']}: {r['erro']}")
             diagnostico(r["repo"])
         else:
-            print(f"✓ {r['repo']} ({r['setor']}): {r['novas']} nova(s), {r['atualizadas']} atualizada(s)")
+            modo = "importação completa" if r["completa"] else "só o que mudou"
+            print(f"✓ {r['repo']} ({r['setor']}, {modo}): {r['novas']} nova(s), {r['atualizadas']} atualizada(s) "
+                  f"— total no banco: {r['total_no_banco']} issue(s)")
+            if r["total_no_banco"] == 0:
+                print("  O token conectou, mas nenhuma issue veio. Confira se o token tem 'Issues: Read-only' e se o")
+                print("  repositório tem issues (pull requests e issues com label 'confidencial' são ignorados).")
+                diagnostico(r["repo"])
+    print("\nSe o servidor estiver rodando, reinicie-o (Ctrl+C e python servir.py) para as issues entrarem na busca.")

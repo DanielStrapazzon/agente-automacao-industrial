@@ -141,3 +141,16 @@ def test_repositorio_de_conhecimento_nao_trata_aberta_como_em_andamento():
 def test_config_real_aponta_para_repositorio_de_conhecimento():
     reais = G.CONFIG["repositorios"]
     assert any(r["repo"] == "DanielStrapazzon/AutomacaoIndustrial" and r["tipo"] == "conhecimento" for r in reais)
+
+
+
+def test_banco_vazio_faz_importacao_completa_mesmo_com_sincronizacao_anterior(github):
+    H.github_registrar_sincronizacao(REPO, "2026-11-30T00:00:00Z", 0, 0)     # tentativa anterior "vazia"
+    for i in H.issues([REPO]):
+        H.remover_issue(REPO, i["numero"])
+    github.urls.clear()
+    r = G.sincronizar()[0]
+    assert r["completa"] and r["novas"] == 2 and r["total_no_banco"] == 2
+    assert not any("since=" in u for u in github.urls)
+    github.urls.clear()
+    assert G.sincronizar(completo=True)[0]["completa"] and not any("since=" in u for u in github.urls)

@@ -108,10 +108,12 @@ def _comentarios(repo: str, numero: int) -> list[dict]:
              "texto": _limpar(c.get("body"), 800)} for c in (dados or [])][-MAX_COMENTARIOS:]
 
 
-def sincronizar_repo(cfg: dict) -> dict:
-    """Busca as issues novas/alteradas de UM repositório e grava no banco."""
+def sincronizar_repo(cfg: dict, completo: bool = False) -> dict:
+    """Busca as issues novas/alteradas de UM repositório e grava no banco.
+    Importação COMPLETA (sem 'since') quando pedida ou quando o banco ainda não tem nenhuma issue do repositório
+    (ex.: uma tentativa anterior conectou com um token sem acesso às issues e não trouxe nada)."""
     repo = cfg["repo"]
-    desde = H.github_ultima_sincronizacao(repo)
+    desde = None if completo or not H.issues([repo]) else H.github_ultima_sincronizacao(repo)
     inicio = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     params = {"state": cfg["estado"], "sort": "updated", "direction": "asc", "per_page": 100}
     if desde:
@@ -152,10 +154,11 @@ def sincronizar_repo(cfg: dict) -> dict:
             break
         pagina += 1
     H.github_registrar_sincronizacao(repo, inicio, novas, atualizadas)
-    return {"repo": repo, "setor": cfg["setor"], "novas": novas, "atualizadas": atualizadas, "ignoradas": ignoradas}
+    return {"repo": repo, "setor": cfg["setor"], "novas": novas, "atualizadas": atualizadas, "ignoradas": ignoradas,
+            "total_no_banco": len(H.issues([repo])), "completa": desde is None}
 
 
-def sincronizar(ao_terminar=None) -> list[dict]:
+def sincronizar(ao_terminar=None, completo: bool = False) -> list[dict]:
     """Sincroniza todos os repositórios configurados. 'ao_terminar' reindexa o RAG (agente.atualizar_base_validada)."""
     if not _trava.acquire(blocking=False):
         return [{"erro": "já existe uma sincronização em andamento"}]
@@ -163,7 +166,7 @@ def sincronizar(ao_terminar=None) -> list[dict]:
         resultados = []
         for cfg in repositorios():
             try:
-                r = sincronizar_repo(cfg)
+                r = sincronizar_repo(cfg, completo)
                 log.info("GitHub %s: %d nova(s), %d atualizada(s)", r["repo"], r["novas"], r["atualizadas"])
             except ErroGitHub as e:
                 r = {"repo": cfg["repo"], "setor": cfg["setor"], "erro": str(e)}

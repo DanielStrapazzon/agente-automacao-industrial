@@ -146,7 +146,7 @@ Sugestão para avaliar o piloto depois de 2 a 4 semanas: pessoas usando, % de �
 ├── dados/chamados.csv     histórico inicial de chamados resolvidos (EXEMPLOS)
 ├── prompts/               instruções da LLM (interpretar.md e responder.md)
 ├── static/                página web (chat, alimentar, curadoria)
-├── tests/                 72 testes automáticos (não usam a API)
+├── tests/                 73 testes automáticos (não usam a API)
 └── render.yaml            configuração de deploy no Render
 ```
 
@@ -207,7 +207,7 @@ A cada `git push` na branch `main`, o Render publica a nova versão sozinho.
 ### 4. Testar
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q          # 72 testes, sem gastar API
+python -m pytest -q          # 73 testes, sem gastar API
 ```
 
 ## Substituindo os exemplos pelo conteúdo real da empresa
